@@ -8,8 +8,12 @@ All notable changes to VeeHost are recorded in this file. Versions follow semant
 
 - Phase 1 core data model: `nodes`, `tenants`, `tenant_user` and `node_jobs` tables with `Node`, `Tenant` and `NodeJob` models
 - Infrastructure permissions `nodes.view`, `nodes.manage`, `tenants.view` and `tenants.manage`
-- Node agent protocol: heartbeat, job claim and job completion endpoints under `/api/node`, hashed agent tokens, and the `veehost:register-node` console command
-- `veehost-agent` binary that sends heartbeats and runs allowlisted job kinds (`noop.ping`)
+- Node agent protocol v1 in the shared crate `tools/veehost-protocol`: enrollment, signed heartbeat, job claim and completion, error codes and job allowlist
+- `node_credentials`, `node_heartbeats` and `node_job_logs` tables; job `idempotency_key`, `signature`, `error` and `max_attempts` columns
+- Console commands `veehost:register-node`, `veehost:agent-key`, `veehost:rotate-node-token` and `veehost:revoke-node-credentials`
+- Per-node Ed25519 request signing, single-use nonces, timestamp window, protocol version check, signed jobs verified by the agent, idempotent completion and limited retries
+- `veehost-agent` enrollment with `--token` and local key file, heartbeat, job verification and allowlisted `noop.ping` execution
+- Documentation: `AGENT_PROTOCOL.md`, `SECURITY.md`, `DATABASE_DESIGN.md`, `TESTING.md`, `DEPLOYMENT.md`; `NODE_AGENT.md` replaced by `AGENT_PROTOCOL.md`
 
 ### Changed
 

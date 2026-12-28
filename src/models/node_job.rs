@@ -8,9 +8,13 @@ pub struct NodeJob {
     pub kind: String,
     pub payload: Option<String>,
     pub output: Option<String>,
+    pub error: Option<String>,
+    pub idempotency_key: Option<String>,
+    pub signature: Option<String>,
     pub status: String,
     #[default]
     pub attempts: u32,
+    pub max_attempts: u32,
     pub available_at: Option<Timestamp>,
     pub completed_at: Option<Timestamp>,
     pub created_at: Timestamp,

@@ -11,7 +11,6 @@ async fn nodes_can_be_stored_and_filtered_by_status(app: Application) -> laravel
         name: "node-eu-1",
         hostname: Some("eu1.example.com".to_owned()),
         ip_address: Some("203.0.113.10".to_owned()),
-        token_hash: None,
         status: "online",
         last_seen_at: Some(laravel::now()),
     })
@@ -21,7 +20,6 @@ async fn nodes_can_be_stored_and_filtered_by_status(app: Application) -> laravel
         name: "node-eu-2",
         hostname: None,
         ip_address: None,
-        token_hash: None,
         status: "pending",
         last_seen_at: None,
     })
@@ -72,7 +70,6 @@ async fn node_jobs_queue_work_for_a_node(app: Application) -> laravel::Result<()
         name: "node-queue",
         hostname: None,
         ip_address: None,
-        token_hash: None,
         status: "online",
         last_seen_at: None,
     })
@@ -83,7 +80,11 @@ async fn node_jobs_queue_work_for_a_node(app: Application) -> laravel::Result<()
         kind: "discovery.run",
         payload: Some("{\"depth\":1}".to_owned()),
         output: None,
+        error: None,
+        idempotency_key: Some("discovery-1".to_owned()),
+        signature: None,
         status: "pending",
+        max_attempts: 3,
         available_at: None,
         completed_at: None,
         ..

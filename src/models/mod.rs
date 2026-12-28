@@ -1,6 +1,9 @@
 mod audit_log;
 mod node;
+mod node_credential;
+mod node_heartbeat;
 mod node_job;
+mod node_job_log;
 mod permission;
 mod role;
 mod tenant;
@@ -9,7 +12,10 @@ mod user;
 
 pub use audit_log::AuditLog;
 pub use node::Node;
+pub use node_credential::NodeCredential;
+pub use node_heartbeat::NodeHeartbeat;
 pub use node_job::NodeJob;
+pub use node_job_log::NodeJobLog;
 pub use permission::Permission;
 pub use role::Role;
 pub use tenant::Tenant;
