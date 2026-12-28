@@ -1,9 +1,10 @@
 pub mod admin;
+pub mod admin_users;
 pub mod auth;
 pub mod dashboard;
 pub mod locale;
-pub mod translations;
 pub mod passwords;
 pub mod security;
+pub mod translations;
 pub mod two_factor;
 pub mod welcome;
