@@ -37,6 +37,8 @@ laravel dev
 | Typecheck frontend | `npm run types:check` |
 | Lint and format frontend | `npm run check` |
 | Build frontend assets | `npm run build` |
+| Run the discovery tool | `cargo run --manifest-path tools/veehost-discovery/Cargo.toml` |
+| Test the discovery tool | `cargo test --manifest-path tools/veehost-discovery/Cargo.toml` |
 
 ## Branching and releases
 
@@ -50,6 +52,7 @@ laravel dev
 
 - [ARCHITECTURE.md](ARCHITECTURE.md) — system architecture and modules
 - [LARAVEL_RUST_COMPATIBILITY.md](LARAVEL_RUST_COMPATIBILITY.md) — framework version, verified capabilities and limits
+- [SERVER_DISCOVERY.md](SERVER_DISCOVERY.md) — read-only server discovery tool
 - [CHANGELOG.md](CHANGELOG.md) — release history
 
 ## License

@@ -16,3 +16,5 @@
 /storage/framework/sessions/
 /target
 Thumbs.db
+
+/tools/*/target
