@@ -183,18 +183,18 @@ onMounted(() => {
                     <div class="console">
                         <div class="console-top">
                             <div class="dots"><i></i><i></i><i></i></div>
-                            <div class="console-title">{{ console.title }}</div>
-                            <div class="live">{{ console.status }}</div>
+                            <div class="console-title">{{ props.console.title }}</div>
+                            <div class="live">{{ props.console.status }}</div>
                         </div>
                         <div class="server-status">
-                            <div v-for="card in console.cards" :key="card.label" class="status-card">
+                            <div v-for="card in props.console.cards" :key="card.label" class="status-card">
                                 <small>{{ card.label }}</small>
                                 <strong>{{ card.value }}</strong>
                                 <em>{{ card.note }}</em>
                             </div>
                         </div>
                         <div class="stack-list">
-                            <div v-for="s in console.stack" :key="s.name" class="stack-item">
+                            <div v-for="s in props.console.stack" :key="s.name" class="stack-item">
                                 <span>{{ s.name }}</span><span>{{ s.status }}</span>
                             </div>
                         </div>
