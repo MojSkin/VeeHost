@@ -3,13 +3,17 @@ use laravel::prelude::*;
 use serde_json::json;
 
 use crate::models::User;
-use crate::support::translations;
+use crate::support::{access, translations};
 
 pub struct HandleInertiaRequests;
 
 impl inertia::Middleware for HandleInertiaRequests {
     async fn share(&self, request: &Request) -> laravel::Result<Props> {
         let user: Option<User> = request.user().await?;
+        let permissions = match &user {
+            Some(user) => access::permissions_for(user).await?,
+            None => Vec::new(),
+        };
         let locale = laravel::lang::locale();
         let dictionary = translations::dictionary(&locale).await?;
 
@@ -18,7 +22,7 @@ impl inertia::Middleware for HandleInertiaRequests {
             locale => &locale,
             direction => direction(&locale),
             translations => dictionary,
-            auth => json!({ "user": user }),
+            auth => json!({ "user": user, "permissions": permissions }),
             status => request.session().ok().and_then(|session| session.get::<String>("status")),
         })
     }

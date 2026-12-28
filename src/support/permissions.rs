@@ -1,0 +1,65 @@
+pub const ADMIN_ACCESS: &str = "admin.access";
+
+pub const ADMIN_ROLE: &str = "admin";
+pub const CUSTOMER_ROLE: &str = "customer";
+
+pub struct Definition {
+    pub name: &'static str,
+    pub label: &'static str,
+    pub group_name: &'static str,
+}
+
+pub const CATALOG: &[Definition] = &[
+    Definition {
+        name: ADMIN_ACCESS,
+        label: "Access the admin panel",
+        group_name: "Administration",
+    },
+    Definition {
+        name: "settings.manage",
+        label: "Manage platform settings",
+        group_name: "Administration",
+    },
+    Definition {
+        name: "roles.view",
+        label: "View roles and permissions",
+        group_name: "Access control",
+    },
+    Definition {
+        name: "roles.manage",
+        label: "Create, update and delete roles",
+        group_name: "Access control",
+    },
+    Definition {
+        name: "users.view",
+        label: "View users",
+        group_name: "Access control",
+    },
+    Definition {
+        name: "users.manage",
+        label: "Create, update and suspend users",
+        group_name: "Access control",
+    },
+    Definition {
+        name: "websites.view",
+        label: "View websites",
+        group_name: "Hosting",
+    },
+    Definition {
+        name: "websites.manage",
+        label: "Create, update and delete websites",
+        group_name: "Hosting",
+    },
+    Definition {
+        name: "databases.manage",
+        label: "Manage databases",
+        group_name: "Hosting",
+    },
+    Definition {
+        name: "backups.manage",
+        label: "Manage backups and restores",
+        group_name: "Operations",
+    },
+];
+
+pub const CUSTOMER_PERMISSIONS: &[&str] = &["websites.view", "websites.manage", "databases.manage", "backups.manage"];

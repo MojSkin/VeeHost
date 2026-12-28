@@ -2,7 +2,7 @@ use laravel::auth::{Authenticate, RedirectIfAuthenticated};
 use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
-use crate::http::handlers::{auth, dashboard, welcome};
+use crate::http::handlers::{admin, auth, dashboard, welcome};
 
 pub fn routes(route: &mut Router) {
     route.get("/", welcome::show);
@@ -19,6 +19,8 @@ pub fn routes(route: &mut Router) {
     route.middleware(Authenticate).group(|route| {
         route.get("/dashboard", dashboard::show);
         route.post("/logout", auth::logout);
+
+        route.get("/admin", admin::dashboard);
     });
 
     route.fallback(async || laravel::abort(404));
