@@ -39,6 +39,8 @@ laravel dev
 | Build frontend assets | `npm run build` |
 | Run the discovery tool | `cargo run --manifest-path tools/veehost-discovery/Cargo.toml` |
 | Test the discovery tool | `cargo test --manifest-path tools/veehost-discovery/Cargo.toml` |
+| Run the node agent | `cargo run --manifest-path tools/veehost-agent/Cargo.toml -- --help` |
+| Test the node agent | `cargo test --manifest-path tools/veehost-agent/Cargo.toml` |
 
 ## Branching and releases
 
@@ -53,6 +55,7 @@ laravel dev
 - [ARCHITECTURE.md](ARCHITECTURE.md) — system architecture and modules
 - [LARAVEL_RUST_COMPATIBILITY.md](LARAVEL_RUST_COMPATIBILITY.md) — framework version, verified capabilities and limits
 - [SERVER_DISCOVERY.md](SERVER_DISCOVERY.md) — read-only server discovery tool
+- [NODE_AGENT.md](NODE_AGENT.md) — node agent, registration, API and job kinds
 - [CHANGELOG.md](CHANGELOG.md) — release history
 
 ## License
