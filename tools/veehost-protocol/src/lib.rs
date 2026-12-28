@@ -47,6 +47,16 @@ pub struct EnrollResponse {
     pub heartbeat_interval_seconds: u64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct HeartbeatMetrics {
+    pub cpu_percent: Option<i32>,
+    pub memory_percent: Option<i32>,
+    pub disk_percent: Option<i32>,
+    pub load_1: Option<i32>,
+    pub load_5: Option<i32>,
+    pub load_15: Option<i32>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HeartbeatRequest {
     pub node: String,
@@ -56,6 +66,8 @@ pub struct HeartbeatRequest {
     pub signature: String,
     pub hostname: Option<String>,
     pub ip_address: Option<String>,
+    #[serde(default)]
+    pub metrics: Option<HeartbeatMetrics>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

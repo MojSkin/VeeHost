@@ -58,6 +58,15 @@ const groups = computed<NavGroup[]>(() => [
                                 },
                             ]
                           : []),
+                      ...(permissions.value.includes('nodes.view')
+                          ? [
+                                {
+                                    href: '/admin/nodes',
+                                    label: t('Nodes'),
+                                    active: isActive('/admin/nodes'),
+                                },
+                            ]
+                          : []),
                       ...(permissions.value.includes('translations.manage')
                           ? [
                                 {
