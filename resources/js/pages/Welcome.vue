@@ -1,166 +1,1448 @@
 <script setup lang="ts">
-import { Head } from '@inertiajs/vue3';
+import { Head, Link } from '@inertiajs/vue3';
+import { onMounted, ref } from 'vue';
 
-import RustArtwork from '../welcome/Artwork.vue';
+type Action = { label: string; href: string; variant?: string };
+type Card = { label: string; value: string; note: string };
+type Stack = { name: string; status: string };
+type TrustItem = { strong: string; label: string };
+type FeatureItem = { icon: string; title: string; description: string };
+type Plan = {
+    name: string;
+    label: string;
+    desc: string;
+    price: number;
+    storage: string;
+    traffic: string;
+    features: string[];
+};
+type Step = { symbol: string; title: string; description: string; code: string };
+type ProcessStep = { number: string; title: string; description: string };
+type NavLink = { href: string; label: string };
 
-defineProps<{
+const props = defineProps<{
+    brand: { name: string; tagline: string };
+    nav: { links: NavLink[]; login: string };
+    hero: {
+        eyebrow: string;
+        title: string;
+        highlight: string;
+        titleSuffix: string;
+        copy: string;
+        actions: Action[];
+        meta: string[];
+    };
+    console: { title: string; status: string; cards: Card[]; stack: Stack[] };
+    trustItems: TrustItem[];
+    features: { eyebrow: string; title: string; highlight: string; description: string; items: FeatureItem[] };
+    architecture: { steps: Step[] };
+    plans: {
+        eyebrow: string;
+        title: string;
+        highlight: string;
+        description: string;
+        categories: { key: string; label: string }[];
+        periods: { value: number; label: string }[];
+        discounts: Record<string, number>;
+        periodLabels: Record<string, string>;
+        items: Record<string, Plan[]>;
+        note: string;
+    };
+    veepanel: {
+        label: string;
+        title: string;
+        highlight: string;
+        titleSuffix: string;
+        description: string;
+        actions: Action[];
+        previewTitle: string;
+        previewStatus: string;
+        previewItems: string[];
+    };
+    process: { eyebrow: string; title: string; highlight: string; steps: ProcessStep[] };
+    contact: { eyebrow: string; title: string; description: string; email: string; button: string };
+    footer: { links: NavLink[]; copyright: string };
     laravelVersion: string;
 }>();
+
+const theme = ref('dark');
+const menuOpen = ref(false);
+const selectedCategory = ref(props.plans.categories[0]?.key ?? 'static');
+const selectedPeriod = ref(props.plans.periods[0]?.value ?? 1);
+const activeStep = ref(0);
+
+function formatPrice(value: number) {
+    return new Intl.NumberFormat('fa-IR').format(Math.round(value));
+}
+
+const currentPlans = () => props.plans.items[selectedCategory.value] ?? [];
+const discount = () => props.plans.discounts[String(selectedPeriod.value)] ?? 0;
+const periodLabel = () => props.plans.periodLabels[String(selectedPeriod.value)] ?? '';
+
+function setCategory(key: string) {
+    selectedCategory.value = key;
+}
+
+function setPeriod(value: number) {
+    selectedPeriod.value = value;
+}
+
+function toggleTheme() {
+    theme.value = theme.value === 'dark' ? 'light' : 'dark';
+    if (typeof document !== 'undefined') {
+        document.documentElement.dataset.theme = theme.value;
+    }
+}
+
+function toggleMenu() {
+    menuOpen.value = !menuOpen.value;
+}
+
+onMounted(() => {
+    if (typeof document !== 'undefined') {
+        document.documentElement.dataset.theme = theme.value;
+    }
+    // architecture observer
+    const steps = [...document.querySelectorAll('.step')];
+    const visualSymbol = document.getElementById('visualSymbol');
+    const visualTitle = document.getElementById('visualTitle');
+    const visualDescription = document.getElementById('visualDescription');
+    const visualCode = document.getElementById('visualCode');
+    const visualIndex = document.getElementById('visualIndex');
+
+    function activateStep(index: number) {
+        const item = props.architecture.steps[index];
+        if (!item) return;
+        activeStep.value = index;
+        steps.forEach((step, i) => step.classList.toggle('active', i === index));
+        if (visualSymbol) visualSymbol.textContent = item.symbol;
+        if (visualTitle) visualTitle.textContent = item.title;
+        if (visualDescription) visualDescription.textContent = item.description;
+        if (visualCode) visualCode.textContent = item.code;
+        if (visualIndex) visualIndex.textContent = `LAYER ${String(index + 1).padStart(2, '0')} / 08`;
+    }
+
+    const observer = new IntersectionObserver(
+        (entries) => {
+            const visible = entries
+                .filter((entry) => entry.isIntersecting)
+                .sort((a, b) => b.intersectionRatio - a.intersectionRatio);
+            if (visible.length) {
+                activateStep(Number((visible[0].target as HTMLElement).dataset.step));
+            }
+        },
+        { root: null, rootMargin: '-35% 0px -35% 0px', threshold: [0, 0.2, 0.5, 0.8, 1] },
+    );
+    steps.forEach((step) => observer.observe(step));
+    if (steps.length) activateStep(0);
+});
 </script>
 
 <template>
-    <Head title="Laravel" />
+    <Head :title="brand.name" />
+    <div class="landing">
+        <header class="header">
+            <div class="container nav">
+                <a class="brand" href="#home" :aria-label="brand.name">
+                    <span class="brand-mark">V</span>
+                    <span>{{ brand.name }}<small>{{ brand.tagline }}</small></span>
+                </a>
+                <nav class="nav-links" :class="{ open: menuOpen }">
+                    <a v-for="link in nav.links" :key="link.href" :href="link.href">{{ link.label }}</a>
+                </nav>
+                <div class="nav-actions">
+                    <button class="icon-btn" aria-label="تغییر تم" @click="toggleTheme">☼</button>
+                    <a class="btn btn-outline btn-sm login" href="#login">{{ nav.login }}</a>
+                    <button class="icon-btn menu-btn" aria-label="منو" @click="toggleMenu">☰</button>
+                </div>
+            </div>
+        </header>
 
-    <div
-        class="flex min-h-screen flex-col items-center bg-[#FDFDFC] p-6 text-[#1b1b18] lg:justify-center lg:p-8 dark:bg-[#0a0a0a]"
-    >
-        <div
-            class="flex w-full items-center justify-center opacity-100 transition-opacity duration-750 lg:grow starting:opacity-0"
-        >
-            <main
-                class="group flex w-full max-w-[335px] flex-col-reverse rounded-lg shadow-[0px_1px_2px_rgba(0,0,0,0.04),0px_12px_32px_-12px_rgba(0,0,0,0.1)] lg:max-w-4xl lg:flex-row dark:shadow-none"
-            >
-                <div
-                    class="relative z-10 flex-1 rounded-br-lg rounded-bl-lg bg-white p-6 pb-6 text-[13px] leading-[20px] shadow-[inset_0px_0px_0px_1px_rgba(26,26,0,0.16)] lg:rounded-tl-lg lg:rounded-br-none lg:px-20 lg:pt-14 lg:pb-10 dark:bg-[#161615] dark:text-[#EDEDEC] dark:shadow-[inset_0px_0px_0px_1px_#fffaed2d]"
-                >
-                    <svg
-                        viewBox="0 0 438 104"
-                        fill="none"
-                        xmlns="http://www.w3.org/2000/svg"
-                        aria-label="Laravel"
-                        class="mb-6 h-[18px] w-auto text-zinc-900 dark:text-[#EDEDEC]"
-                    >
-                        <path d="M17.2036 -3H0V102.197H49.5189V86.7187H17.2036V-3Z" fill="currentColor" />
-                        <path
-                            d="M110.256 41.6337C108.061 38.1275 104.945 35.3731 100.905 33.3681C96.8667 31.3647 92.8016 30.3618 88.7131 30.3618C83.4247 30.3618 78.5885 31.3389 74.201 33.2923C69.8111 35.2456 66.0474 37.928 62.9059 41.3333C59.7643 44.7401 57.3198 48.6726 55.5754 53.1293C53.8287 57.589 52.9572 62.274 52.9572 67.1813C52.9572 72.1925 53.8287 76.8995 55.5754 81.3069C57.3191 85.7173 59.7636 89.6241 62.9059 93.0293C66.0474 96.4361 69.8119 99.1155 74.201 101.069C78.5885 103.022 83.4247 103.999 88.7131 103.999C92.8016 103.999 96.8667 102.997 100.905 100.994C104.945 98.9911 108.061 96.2359 110.256 92.7282V102.195H126.563V32.1642H110.256V41.6337ZM108.76 75.7472C107.762 78.4531 106.366 80.8078 104.572 82.8112C102.776 84.8161 100.606 86.4183 98.0637 87.6206C95.5202 88.823 92.7004 89.4238 89.6103 89.4238C86.5178 89.4238 83.7252 88.823 81.2324 87.6206C78.7388 86.4183 76.5949 84.8161 74.7998 82.8112C73.004 80.8078 71.6319 78.4531 70.6856 75.7472C69.7356 73.0421 69.2644 70.1868 69.2644 67.1821C69.2644 64.1758 69.7356 61.3205 70.6856 58.6154C71.6319 55.9102 73.004 53.5571 74.7998 51.5522C76.5949 49.5495 78.738 47.9451 81.2324 46.7427C83.7252 45.5404 86.5178 44.9396 89.6103 44.9396C92.7012 44.9396 95.5202 45.5404 98.0637 46.7427C100.606 47.9451 102.776 49.5487 104.572 51.5522C106.367 53.5571 107.762 55.9102 108.76 58.6154C109.756 61.3205 110.256 64.1758 110.256 67.1821C110.256 70.1868 109.756 73.0421 108.76 75.7472Z"
-                            fill="currentColor"
-                        />
-                        <path
-                            d="M242.805 41.6337C240.611 38.1275 237.494 35.3731 233.455 33.3681C229.416 31.3647 225.351 30.3618 221.262 30.3618C215.974 30.3618 211.138 31.3389 206.75 33.2923C202.36 35.2456 198.597 37.928 195.455 41.3333C192.314 44.7401 189.869 48.6726 188.125 53.1293C186.378 57.589 185.507 62.274 185.507 67.1813C185.507 72.1925 186.378 76.8995 188.125 81.3069C189.868 85.7173 192.313 89.6241 195.455 93.0293C198.597 96.4361 202.361 99.1155 206.75 101.069C211.138 103.022 215.974 103.999 221.262 103.999C225.351 103.999 229.416 102.997 233.455 100.994C237.494 98.9911 240.611 96.2359 242.805 92.7282V102.195H259.112V32.1642H242.805V41.6337ZM241.31 75.7472C240.312 78.4531 238.916 80.8078 237.122 82.8112C235.326 84.8161 233.156 86.4183 230.614 87.6206C228.07 88.823 225.251 89.4238 222.16 89.4238C219.068 89.4238 216.275 88.823 213.782 87.6206C211.289 86.4183 209.145 84.8161 207.35 82.8112C205.554 80.8078 204.182 78.4531 203.236 75.7472C202.286 73.0421 201.814 70.1868 201.814 67.1821C201.814 64.1758 202.286 61.3205 203.236 58.6154C204.182 55.9102 205.554 53.5571 207.35 51.5522C209.145 49.5495 211.288 47.9451 213.782 46.7427C216.275 45.5404 219.068 44.9396 222.16 44.9396C225.251 44.9396 228.07 45.5404 230.614 46.7427C233.156 47.9451 235.326 49.5487 237.122 51.5522C238.917 53.5571 240.312 55.9102 241.31 58.6154C242.306 61.3205 242.806 64.1758 242.806 67.1821C242.805 70.1868 242.305 73.0421 241.31 75.7472Z"
-                            fill="currentColor"
-                        />
-                        <path d="M438 -3H421.694V102.197H438V-3Z" fill="currentColor" />
-                        <path d="M139.43 102.197H155.735V48.2834H183.712V32.1665H139.43V102.197Z" fill="currentColor" />
-                        <path
-                            d="M324.49 32.1665L303.995 85.794L283.498 32.1665H266.983L293.748 102.197H314.242L341.006 32.1665H324.49Z"
-                            fill="currentColor"
-                        />
-                        <path
-                            d="M376.571 30.3656C356.603 30.3656 340.797 46.8497 340.797 67.1828C340.797 89.6597 356.094 104 378.661 104C391.29 104 399.354 99.1488 409.206 88.5848L398.189 80.0226C398.183 80.031 389.874 90.9895 377.468 90.9895C363.048 90.9895 356.977 79.3111 356.977 73.269H411.075C413.917 50.1328 398.775 30.3656 376.571 30.3656ZM357.02 61.0967C357.145 59.7487 359.023 43.3761 376.442 43.3761C393.861 43.3761 395.978 59.7464 396.099 61.0967H357.02Z"
-                            fill="currentColor"
-                        />
-                    </svg>
-
-                    <h1 class="mb-1 font-medium">Let&apos;s get started</h1>
-                    <p class="mb-2 text-[#706f6c] dark:text-[#A1A09A]">
-                        With so many options available to you,
-                        <br />
-                        we suggest you start with the following:
-                    </p>
-
-                    <ul class="mb-4 flex flex-col lg:mb-6">
-                        <li
-                            class="relative flex items-center gap-4 py-2 before:absolute before:top-1/2 before:bottom-0 before:left-[0.4rem] before:border-l before:border-[#e3e3e0] dark:before:border-[#3E3E3A]"
-                        >
-                            <span class="relative bg-white py-1 dark:bg-[#161615]">
-                                <span
-                                    class="flex h-3.5 w-3.5 items-center justify-center rounded-full border border-[#e3e3e0] bg-[#FDFDFC] shadow-[0px_0px_1px_0px_rgba(0,0,0,0.03),0px_1px_2px_0px_rgba(0,0,0,0.06)] dark:border-[#3E3E3A] dark:bg-[#161615]"
-                                >
-                                    <span class="h-1.5 w-1.5 rounded-full bg-[#dbdbd7] dark:bg-[#3E3E3A]" />
-                                </span>
-                            </span>
-                            <span>
-                                Read the
-                                <a
-                                    href="https://laravel.com/rust/docs"
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    class="ml-1 inline-flex items-center space-x-1 font-medium text-zinc-900 underline underline-offset-4 hover:text-black dark:text-[#EDEDEC] dark:hover:text-white"
-                                >
-                                    <span>Documentation</span>
-                                    <svg
-                                        width="10"
-                                        height="11"
-                                        viewBox="0 0 10 11"
-                                        fill="none"
-                                        xmlns="http://www.w3.org/2000/svg"
-                                        class="h-2.5 w-2.5"
-                                    >
-                                        <path
-                                            d="M7.70833 6.95834V2.79167H3.54167M2.5 8L7.5 3.00001"
-                                            stroke="currentColor"
-                                            stroke-linecap="square"
-                                        />
-                                    </svg>
-                                </a>
-                            </span>
-                        </li>
-                        <li
-                            class="relative flex items-center gap-4 py-2 before:absolute before:top-0 before:bottom-1/2 before:left-[0.4rem] before:border-l before:border-[#e3e3e0] dark:before:border-[#3E3E3A]"
-                        >
-                            <span class="relative bg-white py-1 dark:bg-[#161615]">
-                                <span
-                                    class="flex h-3.5 w-3.5 items-center justify-center rounded-full border border-[#e3e3e0] bg-[#FDFDFC] shadow-[0px_0px_1px_0px_rgba(0,0,0,0.03),0px_1px_2px_0px_rgba(0,0,0,0.06)] dark:border-[#3E3E3A] dark:bg-[#161615]"
-                                >
-                                    <span class="h-1.5 w-1.5 rounded-full bg-[#dbdbd7] dark:bg-[#3E3E3A]" />
-                                </span>
-                            </span>
-                            <span>
-                                Explore
-                                <a
-                                    href="https://laravel.com/rust"
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    class="ml-1 inline-flex items-center space-x-1 font-medium text-zinc-900 underline underline-offset-4 hover:text-black dark:text-[#EDEDEC] dark:hover:text-white"
-                                >
-                                    <span>Laravel Rust</span>
-                                    <svg
-                                        width="10"
-                                        height="11"
-                                        viewBox="0 0 10 11"
-                                        fill="none"
-                                        xmlns="http://www.w3.org/2000/svg"
-                                        class="h-2.5 w-2.5"
-                                    >
-                                        <path
-                                            d="M7.70833 6.95834V2.79167H3.54167M2.5 8L7.5 3.00001"
-                                            stroke="currentColor"
-                                            stroke-linecap="square"
-                                        />
-                                    </svg>
-                                </a>
-                            </span>
-                        </li>
-                    </ul>
-
-                    <ul class="flex gap-3 text-sm leading-normal">
-                        <li>
+        <main>
+            <section class="hero" id="home">
+                <div class="container hero-grid">
+                    <div>
+                        <span class="eyebrow">{{ hero.eyebrow }}</span>
+                        <h1>{{ hero.title }}<span>{{ hero.highlight }}</span>{{ hero.titleSuffix }}</h1>
+                        <p class="hero-copy">{{ hero.copy }}</p>
+                        <div class="hero-actions">
                             <a
-                                href="https://cloud.laravel.com"
-                                target="_blank"
-                                rel="noreferrer"
-                                class="inline-block rounded-sm border border-black bg-[#1b1b18] px-5 py-1.5 text-sm leading-normal text-white hover:border-black hover:bg-black dark:border-[#eeeeec] dark:bg-[#eeeeec] dark:text-[#1C1C1A] dark:hover:border-white dark:hover:bg-white"
+                                v-for="action in hero.actions"
+                                :key="action.label"
+                                :href="action.href"
+                                class="btn"
+                                :class="action.variant === 'primary' ? 'btn-primary' : 'btn-outline'"
                             >
-                                Deploy now
+                                {{ action.label }}
                             </a>
-                        </li>
-                    </ul>
-
-                    <p class="mt-6 text-[#706f6c] lg:mt-8 dark:text-[#A1A09A]">Laravel Rust v{{ laravelVersion }}</p>
+                        </div>
+                        <div class="hero-meta">
+                            <span v-for="m in hero.meta" :key="m"><b class="check">✓</b> {{ m }}</span>
+                        </div>
+                    </div>
+                    <div class="console">
+                        <div class="console-top">
+                            <div class="dots"><i></i><i></i><i></i></div>
+                            <div class="console-title">{{ console.title }}</div>
+                            <div class="live">{{ console.status }}</div>
+                        </div>
+                        <div class="server-status">
+                            <div v-for="card in console.cards" :key="card.label" class="status-card">
+                                <small>{{ card.label }}</small>
+                                <strong>{{ card.value }}</strong>
+                                <em>{{ card.note }}</em>
+                            </div>
+                        </div>
+                        <div class="stack-list">
+                            <div v-for="s in console.stack" :key="s.name" class="stack-item">
+                                <span>{{ s.name }}</span><span>{{ s.status }}</span>
+                            </div>
+                        </div>
+                    </div>
                 </div>
+            </section>
 
-                <div
-                    class="relative -mb-px aspect-[335/364] w-full shrink-0 overflow-hidden rounded-t-lg lg:mb-0 lg:-ml-px lg:aspect-auto lg:w-[438px] lg:rounded-t-none lg:rounded-r-lg"
+            <div class="trust-strip">
+                <div class="container trust-items">
+                    <span v-for="t in trustItems" :key="t.strong"><strong>{{ t.strong }}</strong> {{ t.label }}</span>
+                </div>
+            </div>
+
+            <section class="section" id="features">
+                <div class="container">
+                    <div class="section-head">
+                        <span class="eyebrow">{{ features.eyebrow }}</span>
+                        <h2>{{ features.title }}<span class="accent">{{ features.highlight }}</span></h2>
+                        <p>{{ features.description }}</p>
+                    </div>
+                    <div class="feature-grid">
+                        <article v-for="f in features.items" :key="f.title" class="feature-card">
+                            <div class="feature-icon">{{ f.icon }}</div>
+                            <h3>{{ f.title }}</h3>
+                            <p>{{ f.description }}</p>
+                        </article>
+                    </div>
+                </div>
+            </section>
+
+            <section class="section" id="architecture">
+                <div class="container architecture-layout">
+                    <div class="architecture-visual">
+                        <div class="visual-window">
+                            <div class="visual-head">
+                                <small>VeeHost / Architecture</small>
+                                <small id="visualIndex">LAYER 01 / 08</small>
+                            </div>
+                            <div class="visual-stage">
+                                <div class="visual-content">
+                                    <div class="visual-symbol" id="visualSymbol">
+                                        {{ architecture.steps[0]?.symbol }}
+                                    </div>
+                                    <h3 id="visualTitle">{{ architecture.steps[0]?.title }}</h3>
+                                    <p id="visualDescription">{{ architecture.steps[0]?.description }}</p>
+                                    <div class="visual-code" id="visualCode">{{ architecture.steps[0]?.code }}</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="steps">
+                        <div
+                            v-for="(s, i) in architecture.steps"
+                            :key="s.title"
+                            class="step"
+                            :class="{ active: i === activeStep }"
+                            :data-step="i"
+                        >
+                            <div class="step-number">LAYER {{ String(i + 1).padStart(2, '0') }}</div>
+                            <h3>{{ s.title }}</h3>
+                            <p>{{ s.description }}</p>
+                            <div class="step-tags">
+                                <span>{{ s.symbol }}</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <section class="section plans-section" id="plans">
+                <div class="container">
+                    <div class="section-head">
+                        <span class="eyebrow">{{ plans.eyebrow }}</span>
+                        <h2>{{ plans.title }}<span class="accent">{{ plans.highlight }}</span></h2>
+                        <p>{{ plans.description }}</p>
+                    </div>
+                    <div class="plan-controls">
+                        <div class="tabs">
+                            <button
+                                v-for="c in plans.categories"
+                                :key="c.key"
+                                class="tab"
+                                :class="{ active: selectedCategory === c.key }"
+                                @click="setCategory(c.key)"
+                            >
+                                {{ c.label }}
+                            </button>
+                        </div>
+                        <div class="periods">
+                            <button
+                                v-for="p in plans.periods"
+                                :key="p.value"
+                                class="period"
+                                :class="{ active: selectedPeriod === p.value }"
+                                @click="setPeriod(p.value)"
+                            >
+                                {{ p.label }}
+                            </button>
+                        </div>
+                    </div>
+                    <div class="plans-grid">
+                        <article
+                            v-for="(plan, index) in currentPlans()"
+                            :key="plan.name"
+                            class="plan-card"
+                            :class="{ featured: index === 1 }"
+                        >
+                            <span class="plan-label">{{ plan.label }}</span>
+                            <h3>{{ plan.name }}</h3>
+                            <p class="plan-desc">{{ plan.desc }}</p>
+                            <div class="price">
+                                <strong>{{
+                                    formatPrice((plan.price * selectedPeriod * (1 - discount())) / selectedPeriod)
+                                }}</strong>
+                                <span>تومان / ماه</span>
+                            </div>
+                            <div class="muted" style="font-size: 11px">
+                                مبلغ دوره {{ periodLabel() }}:
+                                <strong style="color: var(--text)"
+                                    >{{ formatPrice(plan.price * selectedPeriod * (1 - discount())) }} تومان</strong
+                                >
+                            </div>
+                            <ul>
+                                <li>{{ plan.storage }} فضای ذخیره‌سازی</li>
+                                <li>{{ plan.traffic }} ترافیک نمونه</li>
+                                <li v-for="f in plan.features" :key="f">{{ f }}</li>
+                            </ul>
+                            <a class="btn" :class="index === 1 ? 'btn-primary' : 'btn-outline'" href="#contact"
+                                >انتخاب این پلن</a
+                            >
+                        </article>
+                    </div>
+                    <p class="demo-note">{{ plans.note }}</p>
+                </div>
+            </section>
+
+            <section class="section" id="veepanel">
+                <div class="container">
+                    <div class="veepanel-box">
+                        <div>
+                            <span class="value-label">{{ veepanel.label }}</span>
+                            <h2>
+                                {{ veepanel.title }}<br /><span class="accent">{{ veepanel.highlight }}</span
+                                >{{ veepanel.titleSuffix }}
+                            </h2>
+                            <p>{{ veepanel.description }}</p>
+                            <div class="hero-actions">
+                                <a
+                                    v-for="action in veepanel.actions"
+                                    :key="action.label"
+                                    :href="action.href"
+                                    class="btn"
+                                    :class="action.variant === 'primary' ? 'btn-primary' : 'btn-outline'"
+                                >
+                                    {{ action.label }}
+                                </a>
+                            </div>
+                        </div>
+                        <div class="panel-preview">
+                            <div class="preview-bar">
+                                <strong>{{ veepanel.previewTitle }}</strong
+                                ><span class="accent">{{ veepanel.previewStatus }}</span>
+                            </div>
+                            <div class="preview-layout">
+                                <div class="preview-sidebar"></div>
+                                <div class="preview-main">
+                                    <div class="preview-widget">{{ veepanel.previewItems[0] }}</div>
+                                    <div class="preview-widgets">
+                                        <div
+                                            v-for="item in veepanel.previewItems.slice(1)"
+                                            :key="item"
+                                            class="preview-widget"
+                                        >
+                                            {{ item }}
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <section class="section">
+                <div class="container">
+                    <div class="section-head">
+                        <span class="eyebrow">{{ process.eyebrow }}</span>
+                        <h2>{{ process.title }}<span class="accent">{{ process.highlight }}</span></h2>
+                    </div>
+                    <div class="process-grid">
+                        <article v-for="s in process.steps" :key="s.number" class="process-card">
+                            <strong>{{ s.number }}</strong>
+                            <h3>{{ s.title }}</h3>
+                            <p>{{ s.description }}</p>
+                        </article>
+                    </div>
+                </div>
+            </section>
+
+            <section class="section" id="contact">
+                <div class="container">
+                    <div class="final-cta">
+                        <span class="eyebrow">{{ contact.eyebrow }}</span>
+                        <h2>{{ contact.title }}</h2>
+                        <p>{{ contact.description }}</p>
+                        <a :href="`mailto:${contact.email}`" class="btn btn-primary">{{ contact.button }}</a>
+                    </div>
+                </div>
+            </section>
+        </main>
+
+        <footer>
+            <div class="container footer-row">
+                <a class="brand" href="#home"
+                    ><span class="brand-mark">V</span><span>{{ brand.name }}<small>{{ brand.tagline }}</small></span></a
                 >
-                    <RustArtwork />
-                    <div
-                        class="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-14 bg-gradient-to-t from-black/35 via-black/10 to-transparent lg:inset-x-auto lg:inset-y-0 lg:left-0 lg:h-auto lg:w-16 lg:bg-gradient-to-r"
-                    />
-                    <div
-                        class="pointer-events-none absolute inset-0 z-20 rounded-t-lg shadow-[inset_0px_0px_0px_1px_rgba(26,26,0,0.16),inset_0px_0px_32px_rgba(0,0,0,0.28)] lg:rounded-t-none lg:rounded-r-lg dark:shadow-[inset_0px_0px_0px_1px_#fffaed2d,inset_0px_0px_32px_rgba(0,0,0,0.35)]"
-                    />
+                <div class="footer-links">
+                    <a v-for="link in footer.links" :key="link.href" :href="link.href">{{ link.label }}</a>
                 </div>
-            </main>
-        </div>
+                <span class="muted" style="font-size: 11px">{{ footer.copyright }}</span>
+            </div>
+        </footer>
+
+        <nav class="mobile-dock" aria-label="ناوبری موبایل">
+            <a class="active" href="#home"><span>⌂</span>خانه</a>
+            <a href="#features"><span>▦</span>امکانات</a>
+            <a href="#plans"><span>◫</span>پلن‌ها</a>
+            <a href="#veepanel"><span>V</span>VeePanel</a>
+        </nav>
     </div>
 </template>
+
+<style>
+/* landing styles copied from preview */
+:root {
+    color-scheme: dark;
+    --bg: #101b20;
+    --surface: #192b31;
+    --surface-2: #20363c;
+    --surface-3: #263f45;
+    --text: #eff6f2;
+    --muted: #9eb1ad;
+    --line: #2c4549;
+    --accent: #5ed6c0;
+    --accent-dark: #183f3b;
+    --gold: #e6c58a;
+    --blue: #8eb9e8;
+    --danger: #e48f8f;
+    --radius: 22px;
+    --shadow: 0 24px 70px rgba(0, 0, 0, 0.22);
+    --container: 1160px;
+}
+[data-theme='light'] {
+    color-scheme: light;
+    --bg: #f3f7f5;
+    --surface: #ffffff;
+    --surface-2: #eaf2ef;
+    --surface-3: #dcebe5;
+    --text: #172a2c;
+    --muted: #687d79;
+    --line: #d9e5e0;
+    --accent: #138c78;
+    --accent-dark: #d8f1e9;
+    --gold: #9b7131;
+    --blue: #477cb1;
+    --shadow: 0 24px 70px rgba(25, 65, 55, 0.09);
+}
+.landing * {
+    box-sizing: border-box;
+}
+.landing {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: Shabnam, Tahoma, sans-serif;
+    line-height: 1.8;
+    transition:
+        background 0.25s,
+        color 0.25s;
+}
+.landing a {
+    color: inherit;
+    text-decoration: none;
+}
+.landing button {
+    cursor: pointer;
+    font: inherit;
+}
+.landing .container {
+    width: min(var(--container), calc(100% - 40px));
+    margin-inline: auto;
+}
+.landing .muted {
+    color: var(--muted);
+}
+.landing .accent {
+    color: var(--accent);
+}
+.landing .eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    color: var(--accent);
+    font-size: 13px;
+    font-weight: 700;
+}
+.landing .eyebrow::before {
+    content: '';
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 15px var(--accent);
+}
+.landing .section {
+    padding: 105px 0;
+}
+.landing .section-head {
+    max-width: 650px;
+    margin-bottom: 42px;
+}
+.landing .section-head h2 {
+    font-size: clamp(28px, 4vw, 43px);
+    line-height: 1.45;
+    margin: 12px 0;
+}
+.landing .section-head p {
+    color: var(--muted);
+    margin: 0;
+}
+.landing .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    border: 1px solid transparent;
+    border-radius: 13px;
+    padding: 12px 20px;
+    font-weight: 700;
+    transition: 0.2s;
+}
+.landing .btn:hover {
+    transform: translateY(-2px);
+}
+.landing .btn-primary {
+    background: var(--accent);
+    color: #102522;
+}
+.landing .btn-outline {
+    border-color: var(--line);
+    color: var(--text);
+    background: transparent;
+}
+.landing .btn-sm {
+    padding: 9px 14px;
+    font-size: 13px;
+}
+.landing .header {
+    height: 76px;
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    background: color-mix(in srgb, var(--bg) 88%, transparent);
+    backdrop-filter: blur(18px);
+    border-bottom: 1px solid var(--line);
+}
+.landing .nav {
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+}
+.landing .brand {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    font-weight: 800;
+    font-size: 23px;
+    letter-spacing: -0.8px;
+}
+.landing .brand-mark {
+    width: 37px;
+    height: 37px;
+    display: grid;
+    place-items: center;
+    border-radius: 12px;
+    background: var(--accent);
+    color: #102522;
+    font-size: 22px;
+    font-weight: 900;
+    transform: skew(-5deg);
+}
+.landing .brand small {
+    display: block;
+    font-size: 9px;
+    color: var(--muted);
+    letter-spacing: 1.6px;
+    line-height: 1;
+}
+.landing .nav-links {
+    display: flex;
+    align-items: center;
+    gap: 28px;
+    font-size: 13px;
+    color: var(--muted);
+}
+.landing .nav-links a:hover {
+    color: var(--accent);
+}
+.landing .nav-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+.landing .icon-btn {
+    width: 40px;
+    height: 40px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surface);
+    color: var(--text);
+}
+.landing .menu-btn {
+    display: none;
+}
+.landing .hero {
+    padding: 90px 0 75px;
+    overflow: hidden;
+    position: relative;
+}
+.landing .hero::before {
+    content: '';
+    position: absolute;
+    width: 520px;
+    height: 520px;
+    border-radius: 50%;
+    background: var(--accent);
+    opacity: 0.055;
+    filter: blur(90px);
+    top: -240px;
+    left: -100px;
+    pointer-events: none;
+}
+.landing .hero-grid {
+    display: grid;
+    grid-template-columns: 1.05fr 0.95fr;
+    align-items: center;
+    gap: 65px;
+}
+.landing .hero h1 {
+    font-size: clamp(37px, 5.3vw, 62px);
+    line-height: 1.38;
+    margin: 20px 0;
+    letter-spacing: -1.5px;
+}
+.landing .hero h1 span {
+    color: var(--accent);
+}
+.landing .hero-copy {
+    color: var(--muted);
+    font-size: 16px;
+    max-width: 540px;
+}
+.landing .hero-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 30px;
+}
+.landing .hero-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 22px;
+    margin-top: 32px;
+    color: var(--muted);
+    font-size: 12px;
+}
+.landing .hero-meta span {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+}
+.landing .check {
+    color: var(--accent);
+    font-weight: 900;
+}
+.landing .console {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 25px;
+    padding: 20px;
+    box-shadow: var(--shadow);
+    position: relative;
+    transform: perspective(1000px) rotateY(-3deg);
+}
+.landing .console::after {
+    content: '';
+    position: absolute;
+    inset: 20px -12px -12px 20px;
+    border: 1px solid var(--line);
+    border-radius: 25px;
+    z-index: -1;
+}
+.landing .console-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding-bottom: 15px;
+    border-bottom: 1px solid var(--line);
+}
+.landing .dots {
+    display: flex;
+    gap: 6px;
+}
+.landing .dots i {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--muted);
+    opacity: 0.6;
+}
+.landing .live {
+    color: var(--accent);
+    font-size: 11px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+}
+.landing .live::before {
+    content: '';
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+}
+.landing .console-title {
+    font-size: 13px;
+    font-weight: 700;
+}
+.landing .server-status {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    margin: 20px 0;
+}
+.landing .status-card {
+    padding: 15px;
+    background: var(--surface-2);
+    border-radius: 15px;
+}
+.landing .status-card small {
+    color: var(--muted);
+    display: block;
+    font-size: 11px;
+}
+.landing .status-card strong {
+    display: block;
+    font-size: 20px;
+    margin-top: 5px;
+}
+.landing .status-card em {
+    color: var(--accent);
+    font-size: 10px;
+    font-style: normal;
+}
+.landing .stack-list {
+    display: grid;
+    gap: 8px;
+}
+.landing .stack-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: var(--surface-2);
+    border-radius: 11px;
+    padding: 10px 13px;
+    font-size: 12px;
+}
+.landing .stack-item span:last-child {
+    color: var(--accent);
+    font-size: 10px;
+}
+.landing .trust-strip {
+    border-block: 1px solid var(--line);
+    padding: 23px 0;
+}
+.landing .trust-items {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 18px;
+    flex-wrap: wrap;
+}
+.landing .trust-items span {
+    color: var(--muted);
+    font-size: 12px;
+}
+.landing .trust-items strong {
+    color: var(--text);
+    font-size: 14px;
+}
+.landing .feature-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 15px;
+}
+.landing .feature-card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    padding: 23px;
+    min-height: 190px;
+    transition: 0.25s;
+}
+.landing .feature-card:hover {
+    transform: translateY(-5px);
+    border-color: var(--accent);
+}
+.landing .feature-icon {
+    width: 43px;
+    height: 43px;
+    display: grid;
+    place-items: center;
+    border-radius: 13px;
+    background: var(--accent-dark);
+    color: var(--accent);
+    font-size: 17px;
+    font-weight: 800;
+    margin-bottom: 16px;
+}
+.landing .feature-card h3 {
+    font-size: 15px;
+    margin: 0 0 7px;
+}
+.landing .feature-card p {
+    color: var(--muted);
+    font-size: 12px;
+    margin: 0;
+}
+.landing .architecture {
+    background: var(--surface);
+    border-block: 1px solid var(--line);
+}
+.landing .architecture-layout {
+    display: grid;
+    grid-template-columns: 0.9fr 1.1fr;
+    gap: 65px;
+    align-items: start;
+}
+.landing .architecture-visual {
+    position: sticky;
+    top: 105px;
+}
+.landing .visual-window {
+    min-height: 430px;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 24px;
+    padding: 20px;
+    overflow: hidden;
+    box-shadow: var(--shadow);
+}
+.landing .visual-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid var(--line);
+    padding-bottom: 13px;
+}
+.landing .visual-head small {
+    color: var(--muted);
+    font-size: 10px;
+}
+.landing .visual-stage {
+    min-height: 340px;
+    display: grid;
+    place-items: center;
+    position: relative;
+}
+.landing .visual-content {
+    width: 100%;
+    text-align: center;
+}
+.landing .visual-symbol {
+    width: 125px;
+    height: 125px;
+    border-radius: 30px;
+    display: grid;
+    place-items: center;
+    margin: 0 auto 23px;
+    border: 1px solid var(--accent);
+    background: var(--accent-dark);
+    color: var(--accent);
+    font-size: 38px;
+    font-weight: 800;
+    box-shadow: 0 0 55px color-mix(in srgb, var(--accent) 15%, transparent);
+}
+.landing .visual-content h3 {
+    font-size: 21px;
+    margin: 0 0 8px;
+}
+.landing .visual-content p {
+    color: var(--muted);
+    font-size: 12px;
+    margin: 0 auto;
+    max-width: 300px;
+}
+.landing .visual-code {
+    direction: ltr;
+    text-align: left;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 12px;
+    margin-top: 20px;
+    color: var(--accent);
+    font: 11px/1.8 monospace;
+    overflow: hidden;
+}
+.landing .steps {
+    display: grid;
+    gap: 0;
+}
+.landing .step {
+    min-height: 350px;
+    padding: 42px 25px;
+    border-right: 2px solid var(--line);
+    position: relative;
+    opacity: 0.42;
+    transition:
+        opacity 0.3s,
+        border-color 0.3s;
+}
+.landing .step::before {
+    content: '';
+    position: absolute;
+    right: -7px;
+    top: 52px;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--muted);
+    border: 2px solid var(--surface);
+}
+.landing .step.active {
+    opacity: 1;
+    border-color: var(--accent);
+}
+.landing .step.active::before {
+    background: var(--accent);
+    box-shadow: 0 0 15px var(--accent);
+}
+.landing .step-number {
+    color: var(--accent);
+    font-size: 12px;
+    font-weight: 700;
+}
+.landing .step h3 {
+    font-size: 24px;
+    margin: 10px 0;
+}
+.landing .step p {
+    color: var(--muted);
+    font-size: 14px;
+    max-width: 460px;
+}
+.landing .step-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 20px;
+}
+.landing .step-tags span {
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    padding: 5px 10px;
+    border-radius: 8px;
+    font-size: 10px;
+    color: var(--muted);
+}
+.landing .plans-section {
+    background: var(--bg);
+}
+.landing .plan-controls {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 20px;
+    margin-bottom: 25px;
+}
+.landing .tabs,
+.landing .periods {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+}
+.landing .tab,
+.landing .period {
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--muted);
+    border-radius: 11px;
+    padding: 10px 15px;
+    font-size: 12px;
+    transition: 0.2s;
+}
+.landing .tab.active,
+.landing .period.active {
+    background: var(--accent-dark);
+    color: var(--accent);
+    border-color: var(--accent);
+}
+.landing .plans-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 17px;
+}
+.landing .plan-card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 21px;
+    padding: 25px;
+    position: relative;
+    overflow: hidden;
+}
+.landing .plan-card.featured {
+    border-color: var(--accent);
+}
+.landing .plan-card.featured::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 0;
+    height: 3px;
+    background: var(--accent);
+}
+.landing .plan-label {
+    font-size: 11px;
+    color: var(--muted);
+}
+.landing .plan-card h3 {
+    font-size: 21px;
+    margin: 8px 0 4px;
+}
+.landing .plan-desc {
+    color: var(--muted);
+    font-size: 11px;
+    min-height: 44px;
+}
+.landing .price {
+    margin: 20px 0;
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+}
+.landing .price strong {
+    font-size: 30px;
+    letter-spacing: -1px;
+}
+.landing .price span {
+    color: var(--muted);
+    font-size: 11px;
+}
+.landing .plan-card ul {
+    list-style: none;
+    padding: 0;
+    margin: 20px 0;
+    display: grid;
+    gap: 10px;
+}
+.landing .plan-card li {
+    font-size: 12px;
+    display: flex;
+    gap: 8px;
+    color: var(--muted);
+}
+.landing .plan-card li::before {
+    content: '✓';
+    color: var(--accent);
+    font-weight: 800;
+}
+.landing .plan-card .btn {
+    width: 100%;
+}
+.landing .demo-note {
+    font-size: 11px;
+    color: var(--muted);
+    margin-top: 18px;
+}
+.landing .veepanel-box {
+    display: grid;
+    grid-template-columns: 1fr 0.8fr;
+    gap: 40px;
+    padding: 48px;
+    border: 1px solid var(--line);
+    border-radius: 28px;
+    background: linear-gradient(120deg, var(--surface-2), var(--surface));
+    align-items: center;
+    overflow: hidden;
+    position: relative;
+}
+.landing .value-label {
+    display: inline-flex;
+    padding: 7px 12px;
+    border-radius: 9px;
+    color: var(--gold);
+    background: color-mix(in srgb, var(--gold) 12%, transparent);
+    font-size: 11px;
+    font-weight: 700;
+}
+.landing .veepanel-box h2 {
+    font-size: clamp(27px, 4vw, 40px);
+    line-height: 1.5;
+    margin: 16px 0;
+}
+.landing .veepanel-box p {
+    color: var(--muted);
+    font-size: 14px;
+}
+.landing .panel-preview {
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 19px;
+    padding: 15px;
+    box-shadow: var(--shadow);
+    transform: rotate(-2deg);
+}
+.landing .preview-bar {
+    display: flex;
+    justify-content: space-between;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--line);
+    font-size: 11px;
+}
+.landing .preview-layout {
+    display: grid;
+    grid-template-columns: 70px 1fr;
+    gap: 10px;
+    margin-top: 12px;
+    min-height: 190px;
+}
+.landing .preview-sidebar {
+    background: var(--surface-2);
+    border-radius: 9px;
+}
+.landing .preview-main {
+    display: grid;
+    gap: 9px;
+    grid-template-rows: 45px 1fr;
+}
+.landing .preview-widget {
+    border-radius: 9px;
+    background: var(--surface-2);
+    padding: 10px;
+}
+.landing .preview-widgets {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+}
+.landing .preview-widgets .preview-widget {
+    min-height: 60px;
+}
+.landing .process-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 15px;
+}
+.landing .process-card {
+    border-top: 1px solid var(--line);
+    padding: 20px 10px 0;
+}
+.landing .process-card strong {
+    color: var(--accent);
+    font-size: 12px;
+}
+.landing .process-card h3 {
+    font-size: 15px;
+    margin: 10px 0 5px;
+}
+.landing .process-card p {
+    color: var(--muted);
+    font-size: 12px;
+    margin: 0;
+}
+.landing .final-cta {
+    padding: 65px 30px;
+    border-radius: 26px;
+    text-align: center;
+    background: var(--accent-dark);
+    border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+}
+.landing .final-cta h2 {
+    font-size: clamp(26px, 4vw, 39px);
+    margin: 0 0 10px;
+}
+.landing .final-cta p {
+    color: var(--muted);
+    margin: 0 0 24px;
+}
+.landing footer {
+    border-top: 1px solid var(--line);
+    padding: 35px 0;
+    margin-top: 100px;
+}
+.landing .footer-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 20px;
+    flex-wrap: wrap;
+}
+.landing .footer-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 20px;
+    color: var(--muted);
+    font-size: 12px;
+}
+.landing .mobile-dock {
+    display: none;
+}
+@media (max-width: 950px) {
+    .landing .hero-grid {
+        gap: 35px;
+    }
+    .landing .feature-grid {
+        grid-template-columns: repeat(2, 1fr);
+    }
+    .landing .architecture-layout {
+        gap: 30px;
+    }
+    .landing .plans-grid {
+        grid-template-columns: repeat(2, 1fr);
+    }
+    .landing .plan-card:last-child {
+        grid-column: 1/-1;
+    }
+}
+@media (max-width: 700px) {
+    .landing .container {
+        width: min(100% - 30px, var(--container));
+    }
+    .landing .section {
+        padding: 72px 0;
+    }
+    .landing .header {
+        height: 66px;
+    }
+    .landing .brand {
+        font-size: 20px;
+    }
+    .landing .brand-mark {
+        width: 34px;
+        height: 34px;
+    }
+    .landing .nav-links {
+        display: none;
+        position: absolute;
+        top: 66px;
+        right: 0;
+        left: 0;
+        background: var(--surface);
+        border-bottom: 1px solid var(--line);
+        padding: 18px 22px;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 15px;
+    }
+    .landing .nav-links.open {
+        display: flex;
+    }
+    .landing .nav-actions .login {
+        display: none;
+    }
+    .landing .menu-btn {
+        display: inline-grid;
+        place-items: center;
+    }
+    .landing .hero {
+        padding: 60px 0 50px;
+    }
+    .landing .hero-grid {
+        grid-template-columns: 1fr;
+        gap: 42px;
+    }
+    .landing .hero h1 {
+        font-size: 39px;
+    }
+    .landing .hero-copy {
+        font-size: 14px;
+    }
+    .landing .console {
+        transform: none;
+        padding: 15px;
+    }
+    .landing .console::after {
+        display: none;
+    }
+    .landing .trust-items {
+        justify-content: center;
+        text-align: center;
+    }
+    .landing .trust-items span {
+        flex-basis: 42%;
+    }
+    .landing .feature-grid {
+        gap: 10px;
+    }
+    .landing .feature-card {
+        padding: 17px;
+        min-height: 175px;
+    }
+    .landing .architecture-layout {
+        grid-template-columns: 1fr;
+        gap: 22px;
+    }
+    .landing .architecture-visual {
+        top: 70px;
+        z-index: 5;
+    }
+    .landing .visual-window {
+        min-height: 240px;
+        padding: 13px;
+    }
+    .landing .visual-stage {
+        min-height: 175px;
+    }
+    .landing .visual-symbol {
+        width: 65px;
+        height: 65px;
+        border-radius: 18px;
+        font-size: 23px;
+        margin-bottom: 12px;
+    }
+    .landing .visual-content h3 {
+        font-size: 16px;
+    }
+    .landing .visual-content p {
+        font-size: 10px;
+    }
+    .landing .visual-code {
+        margin-top: 10px;
+        padding: 7px;
+        font-size: 9px;
+    }
+    .landing .step {
+        min-height: 255px;
+        padding: 35px 20px;
+    }
+    .landing .step h3 {
+        font-size: 20px;
+    }
+    .landing .step p {
+        font-size: 12px;
+    }
+    .landing .plan-controls {
+        display: grid;
+    }
+    .landing .tabs,
+    .landing .periods {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+    }
+    .landing .tab,
+    .landing .period {
+        text-align: center;
+    }
+    .landing .plans-grid {
+        grid-template-columns: 1fr;
+    }
+    .landing .plan-card:last-child {
+        grid-column: auto;
+    }
+    .landing .veepanel-box {
+        grid-template-columns: 1fr;
+        padding: 27px 20px;
+        gap: 25px;
+    }
+    .landing .panel-preview {
+        transform: none;
+    }
+    .landing .process-grid {
+        grid-template-columns: repeat(2, 1fr);
+        gap: 25px 12px;
+    }
+    .landing .final-cta {
+        padding: 45px 18px;
+    }
+    .landing footer {
+        margin-bottom: 65px;
+    }
+    .landing .mobile-dock {
+        display: flex;
+        position: fixed;
+        z-index: 90;
+        bottom: 10px;
+        left: 12px;
+        right: 12px;
+        padding: 8px;
+        background: color-mix(in srgb, var(--surface) 92%, transparent);
+        border: 1px solid var(--line);
+        border-radius: 17px;
+        backdrop-filter: blur(18px);
+        justify-content: space-around;
+        box-shadow: var(--shadow);
+    }
+    .landing .mobile-dock a {
+        display: grid;
+        justify-items: center;
+        gap: 2px;
+        color: var(--muted);
+        font-size: 9px;
+        min-width: 50px;
+    }
+    .landing .mobile-dock a span {
+        font-size: 17px;
+    }
+    .landing .mobile-dock a.active {
+        color: var(--accent);
+    }
+}
+@media (max-width: 380px) {
+    .landing .hero h1 {
+        font-size: 34px;
+    }
+    .landing .feature-grid {
+        grid-template-columns: 1fr 1fr;
+    }
+    .landing .feature-card {
+        padding: 13px;
+    }
+    .landing .feature-card h3 {
+        font-size: 13px;
+    }
+    .landing .feature-card p {
+        font-size: 11px;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .landing *,
+    .landing *::before,
+    .landing *::after {
+        scroll-behavior: auto !important;
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+    }
+}
+</style>
