@@ -6,6 +6,7 @@ use serde_json::json;
 
 use crate::http::handlers::dashboard;
 use crate::models::User;
+use crate::support::audit;
 
 pub async fn show(user: Authenticated<User>, two_factor: TwoFactor<User>) -> laravel::Result<Page> {
     let setup = match two_factor.pending()? {
@@ -29,8 +30,12 @@ pub async fn show(user: Authenticated<User>, two_factor: TwoFactor<User>) -> lar
     ))
 }
 
-pub async fn enable(two_factor: TwoFactor<User>) -> laravel::Result<Redirect> {
+pub async fn enable(two_factor: TwoFactor<User>, request: Request) -> laravel::Result<Redirect> {
     two_factor.enable().await?;
+
+    if let Some(user) = request.user().await? {
+        audit::record(Some(&user), "security.two_factor_enabled", "Started two-factor setup").await?;
+    }
 
     Ok(Redirect::back())
 }
@@ -42,8 +47,19 @@ pub struct ConfirmTwoFactor {
     code: Password,
 }
 
-pub async fn confirm(two_factor: TwoFactor<User>, Valid(form): Valid<ConfirmTwoFactor>) -> laravel::Result<Redirect> {
+pub async fn confirm(
+    user: Authenticated<User>,
+    two_factor: TwoFactor<User>,
+    Valid(form): Valid<ConfirmTwoFactor>,
+) -> laravel::Result<Redirect> {
     two_factor.confirm(&form.code).await?;
+
+    audit::record(
+        Some(&user),
+        "security.two_factor_confirmed",
+        "Enabled two-factor authentication",
+    )
+    .await?;
 
     Ok(Redirect::back())
 }
@@ -54,8 +70,17 @@ pub async fn regenerate_recovery_codes(two_factor: TwoFactor<User>) -> laravel::
     Ok(Redirect::back())
 }
 
-pub async fn disable(two_factor: TwoFactor<User>) -> laravel::Result<Redirect> {
+pub async fn disable(two_factor: TwoFactor<User>, request: Request) -> laravel::Result<Redirect> {
     two_factor.disable().await?;
+
+    if let Some(user) = request.user().await? {
+        audit::record(
+            Some(&user),
+            "security.two_factor_disabled",
+            "Disabled two-factor authentication",
+        )
+        .await?;
+    }
 
     Ok(Redirect::back())
 }
@@ -72,6 +97,10 @@ pub struct UpdatePassword {
 pub async fn update_password(auth: Auth<User>, Valid(form): Valid<UpdatePassword>) -> laravel::Result<Redirect> {
     auth.update_password(&form.password).await?;
 
+    if let Some(user) = auth.user().await? {
+        audit::record(Some(&user), "security.password_updated", "Changed account password").await?;
+    }
+
     Ok(Redirect::back().with("status", "Password updated."))
 }
 
@@ -87,6 +116,15 @@ pub async fn logout_other_devices(
     Valid(form): Valid<LogoutOtherDevices>,
 ) -> laravel::Result<Redirect> {
     auth.logout_other_devices(&form.password).await?;
+
+    if let Some(user) = auth.user().await? {
+        audit::record(
+            Some(&user),
+            "security.other_devices_signed_out",
+            "Signed out other sessions",
+        )
+        .await?;
+    }
 
     Ok(Redirect::back().with("status", "You are now signed out on your other devices."))
 }

@@ -62,5 +62,15 @@
     "Total results: :total": "Total results: :total",
     "Try a different name or email address.": "Try a different name or email address.",
     "View the accounts registered on the platform.": "View the accounts registered on the platform.",
-    "Accounts will appear here after registration.": "Accounts will appear here after registration."
+    "Accounts will appear here after registration.": "Accounts will appear here after registration.",
+    "Action": "Action",
+    "Actor": "Actor",
+    "Audit log": "Audit log",
+    "Audit logs": "Audit logs",
+    "Description": "Description",
+    "Events like sign-ins and security changes will appear here.": "Events like sign-ins and security changes will appear here.",
+    "No audit entries yet": "No audit entries yet",
+    "Review important events and changes made on the platform.": "Review important events and changes made on the platform.",
+    "System": "System",
+    "Time": "Time"
 }

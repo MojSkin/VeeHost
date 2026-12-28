@@ -1,10 +1,11 @@
-use laravel::auth::TwoFactor;
+use laravel::auth::{Auth, TwoFactor};
 use laravel::hash::Password;
 use laravel::inertia::{self, props};
 use laravel::prelude::*;
 
 use crate::http::handlers::{auth, dashboard};
 use crate::models::User;
+use crate::support::audit;
 
 #[laravel::auth::page(two_factor_challenge)]
 pub async fn show_challenge(two_factor: TwoFactor<User>) -> laravel::Result<Response> {
@@ -22,8 +23,16 @@ pub struct Challenge {
     code: Password,
 }
 
-pub async fn challenge(two_factor: TwoFactor<User>, Valid(form): Valid<Challenge>) -> laravel::Result<Redirect> {
+pub async fn challenge(
+    auth: Auth<User>,
+    two_factor: TwoFactor<User>,
+    Valid(form): Valid<Challenge>,
+) -> laravel::Result<Redirect> {
     two_factor.challenge(&form.code).await?;
+
+    if let Some(user) = auth.user().await? {
+        audit::record(Some(&user), "auth.login", "Signed in with two-factor authentication").await?;
+    }
 
     Ok(Redirect::intended(dashboard::show, ()))
 }

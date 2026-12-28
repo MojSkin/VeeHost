@@ -7,7 +7,7 @@ use laravel::validation::invalid;
 use serde_json::json;
 
 use crate::models::{Translation, User};
-use crate::support::{access, locales, permissions, translations};
+use crate::support::{access, audit, locales, permissions, translations};
 
 #[laravel::query]
 pub struct TranslationFilters {
@@ -80,6 +80,13 @@ pub async fn store(user: Authenticated<User>, Valid(form): Valid<SaveTranslation
     )
     .await?;
 
+    audit::record(
+        Some(&user),
+        "translations.updated",
+        &format!("Saved translation for '{}' ({})", form.key, form.locale),
+    )
+    .await?;
+
     Ok(Redirect::to(format!("/admin/translations?locale={}", form.locale)).with("status", "Translation saved."))
 }
 
@@ -99,6 +106,13 @@ pub async fn destroy(user: Authenticated<User>, Valid(form): Valid<RemoveTransla
         .filter(Translation::locale.eq(&form.locale) & Translation::key.eq(&form.key))
         .delete()
         .await?;
+
+    audit::record(
+        Some(&user),
+        "translations.removed",
+        &format!("Removed translation override for '{}' ({})", form.key, form.locale),
+    )
+    .await?;
 
     Ok(Redirect::to(format!("/admin/translations?locale={}", form.locale)).with("status", "Override removed."))
 }

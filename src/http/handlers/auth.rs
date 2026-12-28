@@ -8,6 +8,7 @@ use laravel::rate_limit::Limit;
 
 use crate::http::handlers::dashboard;
 use crate::models::User;
+use crate::support::audit;
 
 #[laravel::auth::page(login)]
 pub async fn show_login() -> Page {
@@ -27,10 +28,13 @@ pub struct Login {
 }
 
 pub async fn login(auth: Auth<User>, Valid(form): Valid<Login>) -> laravel::Result<Redirect> {
-    auth.attempt(&form.email, &form.password)
+    let user = auth
+        .attempt(&form.email, &form.password)
         .remember(form.remember)
         .throttle(Limit::per_minute(5))
         .await?;
+
+    audit::record(Some(&user), "auth.login", "Signed in with password").await?;
 
     Ok(Redirect::intended(dashboard::show, ()))
 }
@@ -60,6 +64,7 @@ pub async fn register(auth: Auth<User>, Valid(form): Valid<Register>) -> laravel
     .await?;
 
     laravel::event::dispatch(Registered { user: user.clone() }).await?;
+    audit::record(Some(&user), "auth.registered", "Registered a new account").await?;
 
     auth.login(&user).await?;
 
@@ -67,8 +72,14 @@ pub async fn register(auth: Auth<User>, Valid(form): Valid<Register>) -> laravel
 }
 
 pub async fn logout(auth: Auth<User>) -> laravel::Result<Redirect> {
+    let actor = auth.user().await?;
+
     auth.logout().await?;
     inertia::clear_history()?;
+
+    if let Some(actor) = &actor {
+        audit::record(Some(actor), "auth.logout", "Signed out").await?;
+    }
 
     Ok(Redirect::to("/"))
 }

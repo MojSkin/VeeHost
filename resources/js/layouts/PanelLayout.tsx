@@ -50,6 +50,15 @@ export function PanelLayout({ title, children }: Props) {
                           ...(permissions.includes('users.view')
                               ? [{ href: '/admin/users', label: t('Users'), active: isActive('/admin/users') }]
                               : []),
+                          ...(permissions.includes('audit.view')
+                              ? [
+                                    {
+                                        href: '/admin/audit-logs',
+                                        label: t('Audit log'),
+                                        active: isActive('/admin/audit-logs'),
+                                    },
+                                ]
+                              : []),
                           ...(permissions.includes('translations.manage')
                               ? [
                                     {
