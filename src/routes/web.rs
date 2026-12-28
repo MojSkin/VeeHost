@@ -2,7 +2,9 @@ use laravel::auth::{Authenticate, RedirectIfAuthenticated, RequirePassword};
 use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
-use crate::http::handlers::{admin, auth, dashboard, locale, translations, passwords, security, two_factor, welcome};
+use crate::http::handlers::{
+    admin, admin_users, auth, dashboard, locale, passwords, security, translations, two_factor, welcome,
+};
 
 pub fn routes(route: &mut Router) {
     route.get("/", welcome::show);
@@ -35,6 +37,7 @@ pub fn routes(route: &mut Router) {
         route.post("/logout", auth::logout);
 
         route.get("/admin", admin::dashboard);
+        route.get("/admin/users", admin_users::index);
 
         route.get("/admin/translations", translations::index);
         route.post("/admin/translations", translations::store);
