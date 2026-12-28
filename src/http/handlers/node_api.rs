@@ -85,6 +85,7 @@ async fn active_credentials(node_id: u64, kind: &str) -> laravel::Result<Vec<Nod
 
 /// Check the signed request envelope: agent version, clock window, node, active signing key,
 /// Ed25519 signature over the canonical message, and single use of the nonce.
+#[allow(clippy::too_many_arguments)]
 async fn verify_signed(
     agent: &Agent,
     node_name: &str,

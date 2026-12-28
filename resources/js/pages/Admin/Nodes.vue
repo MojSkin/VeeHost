@@ -37,7 +37,11 @@ function statusVariant(status: string): 'neutral' | 'accent' | 'success' | 'warn
             <p class="mt-1 text-sm text-zinc-600">{{ t('Server nodes registered with the control plane.') }}</p>
         </header>
 
-        <EmptyState v-if="nodes.length === 0" :title="t('No nodes yet')" :description="t('Register a node with veehost:register-node.')" />
+        <EmptyState
+            v-if="nodes.length === 0"
+            :title="t('No nodes yet')"
+            :description="t('Register a node with veehost:register-node.')"
+        />
 
         <section v-else class="overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-xs">
             <div class="overflow-x-auto">
@@ -77,11 +81,23 @@ function statusVariant(status: string): 'neutral' | 'accent' | 'success' | 'warn
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap">
                                 <div class="flex gap-2">
-                                    <Form :action="`/admin/nodes/${node.name}/rotate`" method="post" v-slot="{ processing }">
-                                        <Button type="submit" variant="secondary" :disabled="processing">{{ t('Rotate token') }}</Button>
+                                    <Form
+                                        :action="`/admin/nodes/${node.name}/rotate`"
+                                        method="post"
+                                        v-slot="{ processing }"
+                                    >
+                                        <Button type="submit" variant="secondary" :disabled="processing">{{
+                                            t('Rotate token')
+                                        }}</Button>
                                     </Form>
-                                    <Form :action="`/admin/nodes/${node.name}/revoke`" method="post" v-slot="{ processing }">
-                                        <Button type="submit" variant="ghost" :disabled="processing">{{ t('Revoke') }}</Button>
+                                    <Form
+                                        :action="`/admin/nodes/${node.name}/revoke`"
+                                        method="post"
+                                        v-slot="{ processing }"
+                                    >
+                                        <Button type="submit" variant="ghost" :disabled="processing">{{
+                                            t('Revoke')
+                                        }}</Button>
                                     </Form>
                                 </div>
                             </td>
