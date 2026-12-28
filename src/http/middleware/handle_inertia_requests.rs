@@ -3,7 +3,7 @@ use laravel::prelude::*;
 use serde_json::json;
 
 use crate::models::User;
-use crate::support::{access, translations};
+use crate::support::{access, locales, translations};
 
 pub struct HandleInertiaRequests;
 
@@ -16,11 +16,13 @@ impl inertia::Middleware for HandleInertiaRequests {
         };
         let locale = laravel::lang::locale();
         let dictionary = translations::dictionary(&locale).await?;
+        let available = locales::available().await?;
 
         Ok(props! {
             name => laravel::config().app.name.clone(),
             locale => &locale,
-            direction => direction(&locale),
+            direction => locales::direction(&locale),
+            locales => available,
             translations => dictionary,
             auth => json!({ "user": user, "permissions": permissions }),
             status => request.session().ok().and_then(|session| session.get::<String>("status")),
@@ -33,15 +35,5 @@ impl inertia::Middleware for HandleInertiaRequests {
 
     fn configure(&self, config: inertia::Config) -> inertia::Config {
         config.encrypt_history(true)
-    }
-}
-
-fn direction(locale: &str) -> &'static str {
-    let language = locale.split(['-', '_']).next().unwrap_or(locale);
-
-    if matches!(language, "ar" | "fa" | "he" | "ur") {
-        "rtl"
-    } else {
-        "ltr"
     }
 }

@@ -2,10 +2,12 @@ use laravel::auth::{Authenticate, RedirectIfAuthenticated, RequirePassword};
 use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
-use crate::http::handlers::{admin, auth, dashboard, passwords, security, two_factor, welcome};
+use crate::http::handlers::{admin, auth, dashboard, locale, translations, passwords, security, two_factor, welcome};
 
 pub fn routes(route: &mut Router) {
     route.get("/", welcome::show);
+
+    route.post("/locale", locale::update);
 
     route.middleware(RedirectIfAuthenticated).group(|route| {
         route.get("/login", auth::show_login);
@@ -34,6 +36,9 @@ pub fn routes(route: &mut Router) {
 
         route.get("/admin", admin::dashboard);
 
+        route.get("/admin/translations", translations::index);
+        route.post("/admin/translations", translations::store);
+        route.post("/admin/translations/remove", translations::destroy);
         route.get("/confirm-password", security::show_confirm_password);
         route
             .post("/confirm-password", security::confirm_password)

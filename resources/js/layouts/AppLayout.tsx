@@ -1,9 +1,10 @@
 import { Form, Head, Link, usePage } from '@inertiajs/react';
 import type { ReactNode } from 'react';
 
+import { LanguageSwitcher } from '../components/LanguageSwitcher';
 import { Button } from '../components/ui/Button';
 import { cn } from '../lib/cn';
-import { useTranslator } from '../lib/i18n';
+import { useDocumentDirection, useTranslator } from '../lib/i18n';
 import type { SharedProps } from '../types';
 
 type Props = {
@@ -13,17 +14,23 @@ type Props = {
 
 export function AppLayout({ title, children }: Props) {
     const t = useTranslator();
-    const { auth } = usePage<SharedProps>().props;
+    useDocumentDirection();
+    const { auth, status } = usePage<SharedProps>().props;
     const user = auth.user;
     const isAdmin = auth.permissions.includes('admin.access');
+    const canManageTranslations = auth.permissions.includes('translations.manage');
     const pathname = typeof window !== 'undefined' ? window.location.pathname : '';
     const isAdminPage = pathname.startsWith('/admin');
-    const isSecurityPage = pathname.startsWith('/settings');
+    const isTranslationsPage = pathname.startsWith('/admin/translations');
 
     const navItems = [
-        { href: '/dashboard', label: t('Dashboard'), active: !isAdminPage && !isSecurityPage },
-        ...(isAdmin ? [{ href: '/admin', label: t('Administration'), active: isAdminPage }] : []),
-        { href: '/settings/security', label: t('Security'), active: isSecurityPage },
+        { href: '/dashboard', label: t('Dashboard'), active: !isAdminPage },
+        ...(isAdmin
+            ? [{ href: '/admin', label: t('Administration'), active: isAdminPage && !isTranslationsPage }]
+            : []),
+        ...(canManageTranslations
+            ? [{ href: '/admin/translations', label: t('Translations'), active: isTranslationsPage }]
+            : []),
     ];
 
     return (
@@ -63,7 +70,8 @@ export function AppLayout({ title, children }: Props) {
                                 ))}
                             </nav>
                         </div>
-                        <div className="flex items-center gap-4">
+                        <div className="flex items-center gap-3">
+                            <LanguageSwitcher className="hidden sm:block" />
                             {user ? <span className="hidden text-sm text-zinc-600 md:inline">{user.email}</span> : null}
                             <Form action="/logout" method="post">
                                 {({ processing }) => (
@@ -76,7 +84,17 @@ export function AppLayout({ title, children }: Props) {
                     </div>
                 </header>
 
-                <main className="mx-auto max-w-6xl px-6 py-10">{children}</main>
+                <main className="mx-auto max-w-6xl px-6 py-10">
+                    {status ? (
+                        <div
+                            role="status"
+                            className="mb-6 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800"
+                        >
+                            {status}
+                        </div>
+                    ) : null}
+                    {children}
+                </main>
             </div>
         </>
     );

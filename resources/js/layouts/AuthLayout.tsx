@@ -1,7 +1,8 @@
 import { Head, Link } from '@inertiajs/react';
 import type { ReactNode } from 'react';
 
-import { useTranslator } from '../lib/i18n';
+import { LanguageSwitcher } from '../components/LanguageSwitcher';
+import { useDocumentDirection, useTranslator } from '../lib/i18n';
 
 type Props = {
     title: string;
@@ -11,11 +12,15 @@ type Props = {
 
 export function AuthLayout({ title, description, children }: Props) {
     const t = useTranslator();
+    useDocumentDirection();
 
     return (
         <>
             <Head title={title} />
-            <div className="flex min-h-screen bg-zinc-50 text-zinc-900">
+            <div className="relative flex min-h-screen bg-zinc-50 text-zinc-900">
+                <div className="absolute end-6 top-6 z-20">
+                    <LanguageSwitcher />
+                </div>
                 <aside className="relative hidden w-1/2 flex-col justify-between overflow-hidden bg-zinc-950 p-12 text-white lg:flex">
                     <div
                         aria-hidden="true"
