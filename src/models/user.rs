@@ -1,9 +1,12 @@
-use laravel::auth::{Authenticatable, RememberToken, TwoFactorCredentials};
+use laravel::auth::{Authenticatable, RememberToken, TwoFactorCredentials, policy};
 use laravel::crypt::Encrypted;
 use laravel::hash::PasswordHash;
 use laravel::mail::Address;
-use laravel::model::{Faker, IntoCreate, create, factory, model};
+use laravel::model::{BelongsToMany, Faker, IntoCreate, create, factory, model};
 use laravel::time::Timestamp;
+
+use crate::models::Role;
+use crate::support::{access, permissions};
 
 #[model]
 #[derive(Authenticatable)]
@@ -20,11 +23,27 @@ pub struct User {
     pub two_factor: Option<Encrypted<TwoFactorCredentials>>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+
+    #[belongs_to_many(
+        table = "user_roles",
+        foreign_join_key = "user_id",
+        related_join_key = "role_id"
+    )]
+    pub roles: BelongsToMany<Role>,
 }
 
 impl From<&User> for Address {
     fn from(user: &User) -> Self {
         Address::new(&user.email).with_name(&user.name)
+    }
+}
+
+pub struct AdminPolicy;
+
+#[policy]
+impl AdminPolicy {
+    pub async fn access(user: &User) -> laravel::Result<bool> {
+        access::has_permission(user, permissions::ADMIN_ACCESS).await
     }
 }
 

@@ -15,10 +15,14 @@ export function AppLayout({ title, children }: Props) {
     const t = useTranslator();
     const { auth } = usePage<SharedProps>().props;
     const user = auth.user;
-    const isSecurityPage = typeof window !== 'undefined' && window.location.pathname.startsWith('/settings');
+    const isAdmin = auth.permissions.includes('admin.access');
+    const pathname = typeof window !== 'undefined' ? window.location.pathname : '';
+    const isAdminPage = pathname.startsWith('/admin');
+    const isSecurityPage = pathname.startsWith('/settings');
 
     const navItems = [
-        { href: '/dashboard', label: t('Dashboard'), active: !isSecurityPage },
+        { href: '/dashboard', label: t('Dashboard'), active: !isAdminPage && !isSecurityPage },
+        ...(isAdmin ? [{ href: '/admin', label: t('Administration'), active: isAdminPage }] : []),
         { href: '/settings/security', label: t('Security'), active: isSecurityPage },
     ];
 
