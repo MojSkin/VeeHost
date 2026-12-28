@@ -252,6 +252,7 @@ fn heartbeat(config: &Config, state: &AgentState) -> Result<(), String> {
             signature,
             hostname,
             ip_address,
+            metrics: None,
         },
     )?;
 

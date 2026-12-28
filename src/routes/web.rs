@@ -3,7 +3,7 @@ use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    admin, admin_users, audit_logs, auth, dashboard, locale, passwords, security, translations, two_factor, welcome,
+    admin, admin_users, audit_logs, auth, dashboard, locale, nodes, passwords, security, translations, two_factor, welcome,
 };
 
 pub fn routes(route: &mut Router) {
@@ -39,6 +39,9 @@ pub fn routes(route: &mut Router) {
         route.get("/admin", admin::dashboard);
         route.get("/admin/users", admin_users::index);
         route.get("/admin/audit-logs", audit_logs::index);
+        route.get("/admin/nodes", nodes::index);
+        route.post("/admin/nodes/{node}/rotate", nodes::rotate);
+        route.post("/admin/nodes/{node}/revoke", nodes::revoke);
 
         route.get("/admin/translations", translations::index);
         route.post("/admin/translations", translations::store);

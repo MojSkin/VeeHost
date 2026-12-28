@@ -17,7 +17,7 @@ use veehost_protocol::{
 use laravel::config::Section;
 
 use crate::config::services::Agent;
-use crate::models::{Node, NodeCredential, NodeHeartbeat, NodeJob, NodeJobLog};
+use crate::models::{Node, NodeCredential, NodeHeartbeat, NodeJob, NodeJobLog, NodeMetric};
 use crate::support::audit;
 
 const MAX_OUTPUT_BYTES: usize = 64 * 1024;
@@ -86,12 +86,14 @@ async fn active_credentials(node_id: u64, kind: &str) -> laravel::Result<Vec<Nod
 /// Check the signed request envelope: agent version, clock window, node, active signing key,
 /// Ed25519 signature over the canonical message, and single use of the nonce.
 async fn verify_signed(
+    agent: &Agent,
     node_name: &str,
     timestamp: i64,
     nonce: &str,
     agent_version: &str,
     message: &str,
     signature: &str,
+    client_cert_fingerprint: Option<&str>,
 ) -> laravel::Result<(Node, NodeCredential)> {
     validate_agent_version(agent_version)?;
     validate_nonce(nonce)?;
@@ -120,6 +122,14 @@ async fn verify_signed(
 
     if !verify_base64(public_key, message, signature) {
         return Err(laravel::abort_with(401, "Invalid request signature."));
+    }
+
+    if agent.mtls_required {
+        let expected = credential.fingerprint.clone().unwrap_or_default();
+        let provided = client_cert_fingerprint.unwrap_or_default();
+        if provided.is_empty() || expected.is_empty() || provided != expected {
+            return Err(laravel::abort_with(401, "A valid client certificate is required."));
+        }
     }
 
     let nonce_key = format!("node:nonce:{}:{}", node.id, nonce);
@@ -229,7 +239,7 @@ pub async fn enroll(agent: Section<Agent>, request: Request) -> laravel::Result<
     })))
 }
 
-pub async fn heartbeat(request: Request) -> laravel::Result<Json<serde_json::Value>> {
+pub async fn heartbeat(agent: Section<Agent>, request: Request) -> laravel::Result<Json<serde_json::Value>> {
     let payload: HeartbeatRequest = parse_body(&request)?;
 
     let hostname = payload
@@ -264,13 +274,20 @@ pub async fn heartbeat(request: Request) -> laravel::Result<Json<serde_json::Val
         &ip_address,
     );
 
+    let client_cert = request
+        .headers()
+        .get("x-client-cert-fingerprint")
+        .and_then(|value| value.to_str().ok());
+
     let (mut node, _) = verify_signed(
+        &agent,
         &payload.node,
         payload.timestamp,
         &payload.nonce,
         &payload.agent_version,
         &message,
         &payload.signature,
+        client_cert,
     )
     .await?;
 
@@ -301,6 +318,20 @@ pub async fn heartbeat(request: Request) -> laravel::Result<Json<serde_json::Val
     })
     .await?;
 
+    if let Some(metrics) = payload.metrics {
+        create!(NodeMetric {
+            node_id: node.id,
+            cpu_percent: metrics.cpu_percent,
+            memory_percent: metrics.memory_percent,
+            disk_percent: metrics.disk_percent,
+            load_1: metrics.load_1,
+            load_5: metrics.load_5,
+            load_15: metrics.load_15,
+            recorded_at: laravel::now(),
+        })
+        .await?;
+    }
+
     Ok(Json(json!(HeartbeatResponse {
         status: "online".to_owned(),
         protocol_version: PROTOCOL_VERSION,
@@ -312,13 +343,20 @@ pub async fn claim_job(agent: Section<Agent>, request: Request) -> laravel::Resu
 
     let message = claim_signing_input(&payload.node, payload.timestamp, &payload.nonce, &payload.agent_version);
 
+    let client_cert = request
+        .headers()
+        .get("x-client-cert-fingerprint")
+        .and_then(|value| value.to_str().ok());
+
     let (node, _) = verify_signed(
+        &agent,
         &payload.node,
         payload.timestamp,
         &payload.nonce,
         &payload.agent_version,
         &message,
         &payload.signature,
+        client_cert,
     )
     .await?;
 
@@ -394,7 +432,7 @@ pub async fn claim_job(agent: Section<Agent>, request: Request) -> laravel::Resu
     })))
 }
 
-pub async fn complete_job(request: Request) -> laravel::Result<Json<serde_json::Value>> {
+pub async fn complete_job(agent: Section<Agent>, request: Request) -> laravel::Result<Json<serde_json::Value>> {
     let payload: CompleteJobRequest = parse_body(&request)?;
 
     if !matches!(payload.status.as_str(), "completed" | "failed") {
@@ -448,13 +486,20 @@ pub async fn complete_job(request: Request) -> laravel::Result<Json<serde_json::
         &payload.logs,
     );
 
+    let client_cert = request
+        .headers()
+        .get("x-client-cert-fingerprint")
+        .and_then(|value| value.to_str().ok());
+
     let (node, _) = verify_signed(
+        &agent,
         &payload.node,
         payload.timestamp,
         &payload.nonce,
         &payload.agent_version,
         &message,
         &payload.signature,
+        client_cert,
     )
     .await?;
 

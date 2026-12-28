@@ -88,6 +88,7 @@ fn signed_heartbeat(agent: &Agent, timestamp: i64, nonce: &str) -> Value {
         signature,
         hostname,
         ip_address,
+        metrics: None,
     })
 }
 
