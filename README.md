@@ -2,7 +2,7 @@
 
 VeeHost is a hosting control plane for managed hosting and remote server management. It manages real server resources: websites, domains and DNS, SSL certificates, databases, files, deployments, processes, cron jobs, backups and monitoring, for static sites, PHP and Laravel applications, single-page applications, process-based applications and Docker applications.
 
-The control plane is built with [Laravel Rust](https://laravel.com/rust) on Axum and Tokio, stores its data in PostgreSQL and uses Redis for cache and queues. The frontend is React, TypeScript, Inertia and Tailwind CSS.
+The control plane is built with [Laravel Rust](https://laravel.com/rust) on Axum and Tokio, stores its data in PostgreSQL and uses Redis for cache and queues. The frontend is Vue 3, TypeScript, Inertia and Tailwind CSS.
 
 The product domain is `veehost.ir`.
 

@@ -142,7 +142,7 @@ Tenant-owned records carry ownership checks in every query, API, job and agent o
 
 ## 7. User Interface
 
-- React 19, TypeScript, Inertia v3, Tailwind CSS v4
+- Vue 3, TypeScript, Inertia v3 (Vue adapter), Tailwind CSS v4
 - Mobile-first, responsive and RTL-ready
 - Customer panel and administrator panel
 - The interface text uses translation strings only, is English by default, and can be translated without code changes

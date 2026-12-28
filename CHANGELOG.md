@@ -2,6 +2,12 @@
 
 All notable changes to VeeHost are recorded in this file. Versions follow semantic versioning.
 
+## [Unreleased]
+
+### Changed
+
+- Frontend moved from React to Vue 3 with the Inertia Vue 3 adapter; all pages, layouts and components are single-file Vue components and React dependencies are removed
+
 ## [0.0.0] - 2026-12-28
 
 First approved baseline.
