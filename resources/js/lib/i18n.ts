@@ -1,4 +1,5 @@
 import { usePage } from '@inertiajs/react';
+import { useEffect } from 'react';
 
 import type { SharedProps } from '../types';
 
@@ -18,4 +19,13 @@ export function useTranslator(): Translator {
 
         return text;
     };
+}
+
+export function useDocumentDirection() {
+    const { locale, direction } = usePage<SharedProps>().props;
+
+    useEffect(() => {
+        document.documentElement.lang = locale;
+        document.documentElement.dir = direction;
+    }, [locale, direction]);
 }

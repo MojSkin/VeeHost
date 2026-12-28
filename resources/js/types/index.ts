@@ -4,10 +4,17 @@ export type AuthUser = {
     email: string;
 };
 
+export type LocaleOption = {
+    code: string;
+    name: string;
+    direction: 'ltr' | 'rtl';
+};
+
 export type SharedProps = {
     name: string;
     locale: string;
     direction: 'ltr' | 'rtl';
+    locales: LocaleOption[];
     translations: Record<string, string>;
     auth: {
         user: AuthUser | null;

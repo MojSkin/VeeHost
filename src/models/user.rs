@@ -13,6 +13,7 @@ pub struct User {
     pub name: String,
     pub email: String,
     pub email_verified_at: Option<Timestamp>,
+    pub locale: Option<String>,
     #[serde(skip)]
     pub password: PasswordHash,
     #[serde(skip)]

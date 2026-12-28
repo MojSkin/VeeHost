@@ -1,4 +1,5 @@
 pub const ADMIN_ACCESS: &str = "admin.access";
+pub const TRANSLATIONS_MANAGE: &str = "translations.manage";
 
 pub const ADMIN_ROLE: &str = "admin";
 pub const CUSTOMER_ROLE: &str = "customer";
@@ -13,6 +14,11 @@ pub const CATALOG: &[Definition] = &[
     Definition {
         name: ADMIN_ACCESS,
         label: "Access the admin panel",
+        group_name: "Administration",
+    },
+    Definition {
+        name: TRANSLATIONS_MANAGE,
+        label: "Manage interface translations",
         group_name: "Administration",
     },
     Definition {
