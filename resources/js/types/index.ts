@@ -11,6 +11,7 @@ export type SharedProps = {
     translations: Record<string, string>;
     auth: {
         user: AuthUser | null;
+        permissions: string[];
     };
     status?: string | null;
 };
