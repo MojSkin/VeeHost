@@ -77,6 +77,33 @@ jobs:
             - name: Build assets
               run: npm run build
 
+    agent:
+        name: Node agent
+        runs-on: ubuntu-latest
+        defaults:
+            run:
+                working-directory: tools/veehost-agent
+        steps:
+            - uses: actions/checkout@v7
+
+            - uses: dtolnay/rust-toolchain@stable
+              with:
+                  components: rustfmt, clippy
+
+            - name: Check formatting
+              run: cargo fmt --check
+
+            - uses: Swatinem/rust-cache@v2
+              with:
+                  workspaces: tools/veehost-agent -> target
+                  cache-on-failure: true
+
+            - name: Lint
+              run: cargo clippy --all-targets -- -D warnings
+
+            - name: Test
+              run: cargo test
+
     discovery:
         name: Discovery tool
         runs-on: ubuntu-latest

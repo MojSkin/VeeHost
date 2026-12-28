@@ -1,5 +1,6 @@
 mod create_admin;
 mod inspire;
+mod register_node;
 
 use laravel::schedule::{self, Schedule};
 

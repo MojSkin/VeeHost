@@ -4,6 +4,7 @@ pub mod audit_logs;
 pub mod auth;
 pub mod dashboard;
 pub mod locale;
+pub mod node_api;
 pub mod passwords;
 pub mod security;
 pub mod translations;

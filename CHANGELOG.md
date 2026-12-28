@@ -8,6 +8,8 @@ All notable changes to VeeHost are recorded in this file. Versions follow semant
 
 - Phase 1 core data model: `nodes`, `tenants`, `tenant_user` and `node_jobs` tables with `Node`, `Tenant` and `NodeJob` models
 - Infrastructure permissions `nodes.view`, `nodes.manage`, `tenants.view` and `tenants.manage`
+- Node agent protocol: heartbeat, job claim and job completion endpoints under `/api/node`, hashed agent tokens, and the `veehost:register-node` console command
+- `veehost-agent` binary that sends heartbeats and runs allowlisted job kinds (`noop.ping`)
 
 ### Changed
 

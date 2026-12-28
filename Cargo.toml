@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.99"
 publish = false
-exclude = ["tools/veehost-discovery"]
+exclude = ["tools/veehost-discovery", "tools/veehost-agent"]
 
 # Keep `app` as the library name when renaming the package.
 [lib]

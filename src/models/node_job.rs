@@ -7,6 +7,7 @@ pub struct NodeJob {
     pub node_id: u64,
     pub kind: String,
     pub payload: Option<String>,
+    pub output: Option<String>,
     pub status: String,
     #[default]
     pub attempts: u32,
