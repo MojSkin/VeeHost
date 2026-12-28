@@ -2,6 +2,10 @@ pub const ADMIN_ACCESS: &str = "admin.access";
 pub const TRANSLATIONS_MANAGE: &str = "translations.manage";
 pub const USERS_VIEW: &str = "users.view";
 pub const AUDIT_VIEW: &str = "audit.view";
+pub const NODES_VIEW: &str = "nodes.view";
+pub const NODES_MANAGE: &str = "nodes.manage";
+pub const TENANTS_VIEW: &str = "tenants.view";
+pub const TENANTS_MANAGE: &str = "tenants.manage";
 
 pub const ADMIN_ROLE: &str = "admin";
 pub const CUSTOMER_ROLE: &str = "customer";
@@ -72,6 +76,26 @@ pub const CATALOG: &[Definition] = &[
         name: AUDIT_VIEW,
         label: "View the audit log",
         group_name: "Operations",
+    },
+    Definition {
+        name: NODES_VIEW,
+        label: "View server nodes",
+        group_name: "Infrastructure",
+    },
+    Definition {
+        name: NODES_MANAGE,
+        label: "Register, update and remove server nodes",
+        group_name: "Infrastructure",
+    },
+    Definition {
+        name: TENANTS_VIEW,
+        label: "View tenants",
+        group_name: "Infrastructure",
+    },
+    Definition {
+        name: TENANTS_MANAGE,
+        label: "Create, update and remove tenants",
+        group_name: "Infrastructure",
     },
 ];
 

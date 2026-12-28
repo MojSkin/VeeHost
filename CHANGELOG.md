@@ -4,6 +4,11 @@ All notable changes to VeeHost are recorded in this file. Versions follow semant
 
 ## [Unreleased]
 
+### Added
+
+- Phase 1 core data model: `nodes`, `tenants`, `tenant_user` and `node_jobs` tables with `Node`, `Tenant` and `NodeJob` models
+- Infrastructure permissions `nodes.view`, `nodes.manage`, `tenants.view` and `tenants.manage`
+
 ### Changed
 
 - Frontend moved from React to Vue 3 with the Inertia Vue 3 adapter; all pages, layouts and components are single-file Vue components and React dependencies are removed
