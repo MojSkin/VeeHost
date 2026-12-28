@@ -9,7 +9,7 @@ This document records the verified framework version, toolchain and the result o
 | Framework | `laravel-rust` 0.7.0 (beta) |
 | Runtime | Axum, Tokio, SQLx |
 | Rust | 1.99 or later (installed: 1.101.0, stable, `x86_64-pc-windows-msvc`) |
-| Frontend build | Vite Plus 1.8.0, `@inertiajs/react` 3.11, `@inertiajs/vite` 3.11, Tailwind CSS 4.3, React 19.3, TypeScript 5.9 |
+| Frontend build | Vite Plus 1.8.0, `@inertiajs/vue3` 3.12, `@inertiajs/vite` 3.11, Tailwind CSS 4.3, Vue 3.5, `@vitejs/plugin-vue` 6.1, `vue-tsc` 3.3, TypeScript 5.9 |
 | Node.js | 26.15.1 (skeleton requires `^22.18.0 \|\| ^24.11.0 \|\| >=26.0.0`) |
 | Database | PostgreSQL (`database-postgres` Cargo feature) |
 | Cache and queue | Redis (`redis` feature), database queue driver |
@@ -38,14 +38,14 @@ Each item below is available in the installed version and is used by the skeleto
 | Personal access tokens | Verified | `auth.tokens()`, `laravel::auth::tokens_table!()` |
 | Authorization | Verified | Policies from `#[policy]` blocks beside the model, `user.authorize(...)`, `#[validate(authorize(...))]` |
 | Localization | Verified | JSON files in `lang/<locale>.json`, `lang::get!`, `lang::choice!`, `lang::set_locale`, `request.preferred_locale()`, `laravel lang:publish <locale>` |
-| Inertia + React | Verified | Skeleton default stack; `inertia::render`, `props!`, `inertia::flash`, error page |
+| Inertia + Vue 3 | Verified | Skeleton ships React; VeeHost uses the official Inertia Vue 3 adapter instead: `inertia::render`, `props!`, error page, `Head`, `Link`, `Form`, `usePage`, `router`; type checked with `vue-tsc` and built with Vite Plus |
 | Email and notifications | Verified | Mailers via env (`MAIL_MAILER`), queueable mail and notifications with recipient locale |
 | Redis | Verified | `redis` Cargo feature enabled |
 | SQS and S3 | Available | Cargo features enabled in the skeleton; not used yet |
 
 ## 3. Decisions
 
-1. **Frontend stack**: the official Laravel Rust skeleton ships Inertia + React + TypeScript + Tailwind + Vite Plus. VeeHost uses this stack. A Vue 3 adapter is not part of the skeleton and was not verified, so Vue is not used.
+1. **Frontend stack**: the official Laravel Rust skeleton ships Inertia + React + TypeScript + Tailwind + Vite Plus. VeeHost uses Vue 3 with the official Inertia Vue 3 adapter (`@inertiajs/vue3`), `@vitejs/plugin-vue` and `vue-tsc` instead. The backend is unchanged: Inertia page names and props are the same. The page resolver is provided by `@inertiajs/vite`, and `resources/views/app.html` loads `resources/js/app.ts` and the page `.vue` file.
 2. **Roles and permissions**: the framework has policies and gates, but no first-party role and permission tables. VeeHost stores roles and permissions in its own tables (`roles`, `permissions`, `role_permissions`, `user_roles`) and checks them in policies. No third-party Laravel PHP package is used.
 3. **Migrations**: migrations are forward-only. A failed or changed migration is corrected with a new forward migration, never by editing a migration that has already run in a shared environment.
 4. **Translation strings**: framework strings come from `lang/<locale>.json` and `laravel lang:publish`. Application strings use the same JSON mechanism. Database overrides allow administrators to change any string from the panel without code changes.

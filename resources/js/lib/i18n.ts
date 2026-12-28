@@ -1,5 +1,5 @@
-import { usePage } from '@inertiajs/react';
-import { useEffect } from 'react';
+import { usePage } from '@inertiajs/vue3';
+import { watchEffect } from 'vue';
 
 import type { SharedProps } from '../types';
 
@@ -22,10 +22,14 @@ export function useTranslator(): Translator {
 }
 
 export function useDocumentDirection() {
-    const { locale, direction } = usePage<SharedProps>().props;
+    const page = usePage<SharedProps>();
 
-    useEffect(() => {
-        document.documentElement.lang = locale;
-        document.documentElement.dir = direction;
-    }, [locale, direction]);
+    watchEffect(() => {
+        if (typeof document === 'undefined') {
+            return;
+        }
+
+        document.documentElement.lang = page.props.locale;
+        document.documentElement.dir = page.props.direction;
+    });
 }
