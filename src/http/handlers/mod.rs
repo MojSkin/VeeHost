@@ -3,4 +3,7 @@ pub mod auth;
 pub mod dashboard;
 pub mod locale;
 pub mod translations;
+pub mod passwords;
+pub mod security;
+pub mod two_factor;
 pub mod welcome;
