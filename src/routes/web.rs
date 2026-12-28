@@ -3,7 +3,8 @@ use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    admin, admin_users, audit_logs, auth, dashboard, locale, nodes, passwords, security, translations, two_factor, welcome,
+    admin, admin_users, audit_logs, auth, dashboard, locale, nodes, passwords, security, translations, two_factor,
+    welcome,
 };
 
 pub fn routes(route: &mut Router) {

@@ -23,7 +23,7 @@ const props = defineProps<{ nodes: NodeRow[] }>();
 
 const t = useTranslator();
 
-function statusVariant(status: string): 'success' | 'warning' | 'danger' | 'neutral' {
+function statusVariant(status: string): 'neutral' | 'accent' | 'success' | 'warning' {
     if (status === 'online') return 'success';
     if (status === 'pending') return 'warning';
     return 'neutral';
