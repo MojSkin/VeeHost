@@ -24,11 +24,7 @@ pub struct User {
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 
-    #[belongs_to_many(
-        table = "user_roles",
-        foreign_join_key = "user_id",
-        related_join_key = "role_id"
-    )]
+    #[belongs_to_many(table = "user_roles", foreign_join_key = "user_id", related_join_key = "role_id")]
     pub roles: BelongsToMany<Role>,
 }
 
