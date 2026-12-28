@@ -41,6 +41,10 @@ laravel dev
 | Test the discovery tool | `cargo test --manifest-path tools/veehost-discovery/Cargo.toml` |
 | Run the node agent | `cargo run --manifest-path tools/veehost-agent/Cargo.toml -- --help` |
 | Test the node agent | `cargo test --manifest-path tools/veehost-agent/Cargo.toml` |
+| Test the agent protocol crate | `cargo test --manifest-path tools/veehost-protocol/Cargo.toml` |
+| Generate the agent signing key | `laravel veehost:agent-key` |
+| Register a node | `laravel veehost:register-node <name> --hostname <host> --ip-address <ip>` |
+| Rotate or revoke node credentials | `laravel veehost:rotate-node-token <name>` / `laravel veehost:revoke-node-credentials <name>` |
 
 ## Branching and releases
 
@@ -55,7 +59,11 @@ laravel dev
 - [ARCHITECTURE.md](ARCHITECTURE.md) — system architecture and modules
 - [LARAVEL_RUST_COMPATIBILITY.md](LARAVEL_RUST_COMPATIBILITY.md) — framework version, verified capabilities and limits
 - [SERVER_DISCOVERY.md](SERVER_DISCOVERY.md) — read-only server discovery tool
-- [NODE_AGENT.md](NODE_AGENT.md) — node agent, registration, API and job kinds
+- [AGENT_PROTOCOL.md](AGENT_PROTOCOL.md) — node agent protocol, credentials, signed requests, jobs and error codes
+- [SECURITY.md](SECURITY.md) — implemented security controls and planned gaps
+- [DATABASE_DESIGN.md](DATABASE_DESIGN.md) — implemented tables and migrations
+- [TESTING.md](TESTING.md) — test suites, commands and CI
+- [DEPLOYMENT.md](DEPLOYMENT.md) — control plane, mTLS proxy and agent deployment
 - [CHANGELOG.md](CHANGELOG.md) — release history
 
 ## License

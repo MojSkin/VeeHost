@@ -7,8 +7,6 @@ pub struct Node {
     pub name: String,
     pub hostname: Option<String>,
     pub ip_address: Option<String>,
-    #[serde(skip)]
-    pub token_hash: Option<String>,
     pub status: String,
     pub last_seen_at: Option<Timestamp>,
     pub created_at: Timestamp,

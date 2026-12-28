@@ -3,9 +3,11 @@ use laravel::hash;
 use laravel::model::create;
 use laravel::str;
 
-use crate::models::Node;
+use crate::models::{Node, NodeCredential};
+use crate::support::audit;
 
-/// Register a server node and print its agent token. The token is shown once and stored hashed.
+/// Register a server node and print its one-time bootstrap token. The agent exchanges the token
+/// for its own signing key on first start. The token is stored hashed.
 #[command("veehost:register-node")]
 pub async fn register_node(
     /// The unique name of the node, for example `node-eu-1`.
@@ -32,22 +34,37 @@ pub async fn register_node(
         return Ok(());
     }
 
-    let token = str::random(48);
-    let token_hash = hash::make(&token).await?;
-
-    create!(Node {
+    let node = create!(Node {
         name: &name,
         hostname,
         ip_address,
-        token_hash: Some(token_hash.as_str().to_owned()),
         status: "pending",
         last_seen_at: None,
     })
     .await?;
 
+    let token = str::random(48);
+    let token_hash = hash::make(&token).await?;
+
+    create!(NodeCredential {
+        node_id: node.id,
+        kind: "bootstrap_token",
+        name: Some("Bootstrap token".to_owned()),
+        secret_hash: Some(token_hash.as_str().to_owned()),
+        public_key: None,
+        fingerprint: None,
+        status: "active",
+        expires_at: None,
+        revoked_at: None,
+        last_used_at: None,
+    })
+    .await?;
+
+    audit::record(None, "nodes.registered", &format!("Node '{name}' registered")).await?;
+
     console.success(format!("Node {name} registered."));
-    console.info(format!("Agent token (shown once): {token}"));
-    console.line("Pass this token to veehost-agent with --node and --token.");
+    console.info(format!("Bootstrap token (shown once): {token}"));
+    console.line("Pass this token to veehost-agent with --node and --token on first start.");
 
     Ok(())
 }

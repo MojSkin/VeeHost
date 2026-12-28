@@ -1,20 +1,39 @@
-//! VeeHost node agent: sends heartbeats to the control plane, claims pending node jobs and reports results.
+//! VeeHost node agent.
+//!
+//! On first start the agent exchanges a one-time bootstrap token for a local Ed25519 signing key.
+//! Every later request is signed with that key, and every claimed job is verified against the
+//! control-plane signing key before it runs.
 
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
-use serde_json::{Value, json};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use veehost_protocol::{
+    ClaimRequest, ClaimResponse, CompleteJobRequest, CompleteJobResponse, EnrollRequest, EnrollResponse,
+    HeartbeatRequest, HeartbeatResponse, JobDescriptor, JobLogEntry, PROTOCOL_VERSION, claim_signing_input,
+    complete_signing_input, generate_keypair, heartbeat_signing_input, is_supported_job_kind, job_signing_input,
+    random_hex, sign_base64, unix_now, verify_base64,
+};
+
+const AGENT_VERSION: &str = env!("CARGO_PKG_VERSION");
+const DEFAULT_INTERVAL_SECONDS: u64 = 30;
+const MAX_JOBS_PER_CYCLE: usize = 10;
 
 const HELP: &str = "\
 veehost-agent - VeeHost node agent
 
 Usage:
-  veehost-agent --server <url> --node <name> --token <token> [--interval <seconds>] [--once]
+  veehost-agent --server <url> --node <name> [--token <token>] [--key-file <path>] [--interval <seconds>] [--once]
 
 Options:
   --server <url>       Base URL of the control plane, for example https://panel.example.com
   --node <name>        Node name created with `veehost:register-node`
-  --token <token>      Agent token printed by `veehost:register-node`
+  --token <token>      One-time bootstrap token. Needed only for the first enrollment.
+  --key-file <path>    File that stores the agent key and server public key (default veehost-agent.key)
   --interval <seconds> Seconds between cycles (default 30)
   --once               Run one heartbeat and job cycle, then exit
   -h, --help           Show this help
@@ -23,9 +42,16 @@ Options:
 struct Config {
     server: String,
     node: String,
-    token: String,
+    token: Option<String>,
+    key_file: PathBuf,
     interval: u64,
     once: bool,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct AgentState {
+    private_key: String,
+    server_public_key: String,
 }
 
 fn main() -> ExitCode {
@@ -38,10 +64,18 @@ fn main() -> ExitCode {
         }
     };
 
+    let state = match load_or_enroll(&config) {
+        Ok(state) => state,
+        Err(error) => {
+            eprintln!("agent enrollment failed: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+
     loop {
-        match cycle(&config) {
+        match cycle(&config, &state) {
             Ok(reported) => {
-                println!("node {} heartbeat ok, jobs reported: {reported}", config.node);
+                println!("node {} heartbeat ok, jobs handled: {reported}", config.node);
             }
             Err(error) if config.once => {
                 eprintln!("agent cycle failed: {error}");
@@ -64,14 +98,15 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, 
     let mut server = None;
     let mut node = None;
     let mut token = None;
-    let mut interval = 30_u64;
+    let mut key_file = PathBuf::from("veehost-agent.key");
+    let mut interval = DEFAULT_INTERVAL_SECONDS;
     let mut once = false;
     let mut args = args.into_iter();
 
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--version" => {
-                println!("veehost-agent {}", env!("CARGO_PKG_VERSION"));
+                println!("veehost-agent {AGENT_VERSION}");
                 return Ok(None);
             }
             "-h" | "--help" => {
@@ -82,6 +117,7 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, 
             "--server" => server = Some(args.next().ok_or_else(|| "--server needs a value".to_owned())?),
             "--node" => node = Some(args.next().ok_or_else(|| "--node needs a value".to_owned())?),
             "--token" => token = Some(args.next().ok_or_else(|| "--token needs a value".to_owned())?),
+            "--key-file" => key_file = PathBuf::from(args.next().ok_or_else(|| "--key-file needs a value".to_owned())?),
             "--interval" => {
                 let value = args.next().ok_or_else(|| "--interval needs a value".to_owned())?;
                 interval = value
@@ -97,7 +133,8 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, 
     Ok(Some(Config {
         server: server.ok_or_else(|| "--server is required".to_owned())?,
         node: node.ok_or_else(|| "--node is required".to_owned())?,
-        token: token.ok_or_else(|| "--token is required".to_owned())?,
+        token,
+        key_file,
         interval,
         once,
     }))
@@ -107,7 +144,7 @@ fn endpoint(server: &str, path: &str) -> String {
     format!("{}/{}", server.trim_end_matches('/'), path.trim_start_matches('/'))
 }
 
-fn post(config: &Config, path: &str, body: Value) -> Result<Value, String> {
+fn post<T: Serialize, R: DeserializeOwned>(config: &Config, path: &str, body: &T) -> Result<R, String> {
     let url = endpoint(&config.server, path);
     let mut response = ureq::post(&url)
         .send_json(body)
@@ -120,58 +157,239 @@ fn post(config: &Config, path: &str, body: Value) -> Result<Value, String> {
     serde_json::from_str(&text).map_err(|error| format!("{url}: invalid response: {error}"))
 }
 
-fn cycle(config: &Config) -> Result<usize, String> {
-    post(
+fn load_or_enroll(config: &Config) -> Result<AgentState, String> {
+    if Path::exists(&config.key_file) {
+        let text = fs::read_to_string(&config.key_file)
+            .map_err(|error| format!("cannot read key file {}: {error}", config.key_file.display()))?;
+
+        return serde_json::from_str(&text)
+            .map_err(|error| format!("invalid key file {}: {error}", config.key_file.display()));
+    }
+
+    let Some(token) = config.token.as_deref() else {
+        return Err(format!(
+            "no key file at {} and no --token given for enrollment",
+            config.key_file.display()
+        ));
+    };
+
+    let (private_key, public_key) = generate_keypair()?;
+    let response: EnrollResponse = post(
+        config,
+        "/api/node/enroll",
+        &EnrollRequest {
+            node: config.node.clone(),
+            token: token.to_owned(),
+            public_key,
+            agent_version: AGENT_VERSION.to_owned(),
+        },
+    )?;
+
+    if response.protocol_version != PROTOCOL_VERSION {
+        return Err(format!(
+            "control plane uses protocol version {}, this agent uses {PROTOCOL_VERSION}",
+            response.protocol_version
+        ));
+    }
+
+    let state = AgentState {
+        private_key,
+        server_public_key: response.signing_public_key,
+    };
+    let text = serde_json::to_string_pretty(&state).map_err(|error| error.to_string())?;
+    fs::write(&config.key_file, text).map_err(|error| format!("cannot write key file: {error}"))?;
+    restrict_key_file(&config.key_file);
+    println!(
+        "enrolled node {} (heartbeat interval {}s)",
+        config.node, response.heartbeat_interval_seconds
+    );
+
+    Ok(state)
+}
+
+#[cfg(unix)]
+fn restrict_key_file(path: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+
+    let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
+}
+
+#[cfg(not(unix))]
+fn restrict_key_file(_path: &Path) {}
+
+fn cycle(config: &Config, state: &AgentState) -> Result<usize, String> {
+    heartbeat(config, state)?;
+
+    let mut handled = 0;
+    for _ in 0..MAX_JOBS_PER_CYCLE {
+        let Some(job) = claim(config, state)? else {
+            break;
+        };
+
+        run_job(config, state, &job)?;
+        handled += 1;
+    }
+
+    Ok(handled)
+}
+
+fn heartbeat(config: &Config, state: &AgentState) -> Result<(), String> {
+    let timestamp = unix_now();
+    let nonce = random_hex(16);
+    let hostname = local_hostname();
+    let ip_address = None;
+    let message = heartbeat_signing_input(&config.node, timestamp, &nonce, AGENT_VERSION, &hostname, &ip_address);
+    let signature = sign_base64(&state.private_key, &message)?;
+
+    let response: HeartbeatResponse = post(
         config,
         "/api/node/heartbeat",
-        json!({ "node": config.node, "token": config.token }),
+        &HeartbeatRequest {
+            node: config.node.clone(),
+            timestamp,
+            nonce,
+            agent_version: AGENT_VERSION.to_owned(),
+            signature,
+            hostname,
+            ip_address,
+        },
     )?;
 
-    let mut reported = 0;
-
-    while let Some(job) = claim(config)? {
-        let id = job["id"].as_u64().ok_or("claimed job has no id")?;
-        let kind = job["kind"].as_str().unwrap_or_default();
-        let payload = job["payload"].as_str().unwrap_or("{}");
-        let (status, output) = execute(kind, payload);
-
-        post(
-            config,
-            "/api/node/jobs/complete",
-            json!({
-                "node": config.node,
-                "token": config.token,
-                "job_id": id,
-                "status": status,
-                "output": output,
-            }),
-        )?;
-
-        reported += 1;
+    if response.protocol_version != PROTOCOL_VERSION {
+        return Err("control plane protocol version changed; update the agent".to_owned());
     }
 
-    Ok(reported)
+    Ok(())
 }
 
-fn claim(config: &Config) -> Result<Option<Value>, String> {
-    let response = post(
+fn claim(config: &Config, state: &AgentState) -> Result<Option<JobDescriptor>, String> {
+    let timestamp = unix_now();
+    let nonce = random_hex(16);
+    let message = claim_signing_input(&config.node, timestamp, &nonce, AGENT_VERSION);
+    let signature = sign_base64(&state.private_key, &message)?;
+
+    let response: ClaimResponse = post(
         config,
         "/api/node/jobs/claim",
-        json!({ "node": config.node, "token": config.token }),
+        &ClaimRequest {
+            node: config.node.clone(),
+            timestamp,
+            nonce,
+            agent_version: AGENT_VERSION.to_owned(),
+            signature,
+        },
     )?;
 
-    Ok(response.get("job").filter(|job| !job.is_null()).cloned())
+    if response.protocol_version != PROTOCOL_VERSION {
+        return Err("control plane protocol version changed; update the agent".to_owned());
+    }
+
+    Ok(response.job)
 }
 
-/// Run one job. Only listed job kinds are allowed; anything else is reported as failed.
-fn execute(kind: &str, _payload: &str) -> (&'static str, String) {
+fn run_job(config: &Config, state: &AgentState, job: &JobDescriptor) -> Result<(), String> {
+    let expected = job_signing_input(job.id, &job.idempotency_key, &job.kind, &job.payload);
+
+    let (status, output, error, logs) = if verify_base64(&state.server_public_key, &expected, &job.signature) {
+        execute(&job.kind, job.payload.as_deref().unwrap_or("{}"))
+    } else {
+        (
+            "failed",
+            None,
+            Some("The job signature is not valid for this control plane.".to_owned()),
+            vec![JobLogEntry {
+                level: "error".to_owned(),
+                message: "Rejected a job with an invalid signature.".to_owned(),
+            }],
+        )
+    };
+
+    let timestamp = unix_now();
+    let nonce = random_hex(16);
+    let message = complete_signing_input(
+        &config.node,
+        timestamp,
+        &nonce,
+        AGENT_VERSION,
+        job.id,
+        &job.idempotency_key,
+        status,
+        &output,
+        &error,
+        &logs,
+    );
+    let signature = sign_base64(&state.private_key, &message)?;
+
+    let response: CompleteJobResponse = post(
+        config,
+        "/api/node/jobs/complete",
+        &CompleteJobRequest {
+            node: config.node.clone(),
+            timestamp,
+            nonce,
+            agent_version: AGENT_VERSION.to_owned(),
+            signature,
+            job_id: job.id,
+            idempotency_key: job.idempotency_key.clone(),
+            status: status.to_owned(),
+            output,
+            error,
+            logs,
+        },
+    )?;
+
+    println!(
+        "job {} ({}) -> {}{}",
+        job.id,
+        job.kind,
+        response.status,
+        if response.will_retry { " (will retry)" } else { "" }
+    );
+
+    Ok(())
+}
+
+/// Run one allowlisted job kind. Unknown kinds are reported as failed and never executed.
+fn execute(kind: &str, _payload: &str) -> (&'static str, Option<String>, Option<String>, Vec<JobLogEntry>) {
+    if !is_supported_job_kind(kind) {
+        let error = format!("Unsupported job kind: {kind}");
+
+        return (
+            "failed",
+            None,
+            Some(error.clone()),
+            vec![JobLogEntry {
+                level: "error".to_owned(),
+                message: error,
+            }],
+        );
+    }
+
     match kind {
-        "noop.ping" => ("completed", json!({ "pong": true }).to_string()),
+        "noop.ping" => (
+            "completed",
+            Some(json!({ "pong": true }).to_string()),
+            None,
+            vec![JobLogEntry {
+                level: "info".to_owned(),
+                message: "noop.ping completed".to_owned(),
+            }],
+        ),
         other => (
             "failed",
-            json!({ "error": format!("Unsupported job kind: {other}") }).to_string(),
+            None,
+            Some(format!("Unsupported job kind: {other}")),
+            Vec::new(),
         ),
     }
+}
+
+fn local_hostname() -> Option<String> {
+    std::env::var("HOSTNAME")
+        .ok()
+        .or_else(|| std::env::var("COMPUTERNAME").ok())
+        .map(|value| value.trim().chars().take(255).collect::<String>())
+        .filter(|value| !value.is_empty())
 }
 
 #[cfg(test)]
@@ -182,8 +400,9 @@ mod tests {
         Config {
             server: "https://panel.example.com/".to_owned(),
             node: "node-1".to_owned(),
-            token: "token".to_owned(),
-            interval: 30,
+            token: None,
+            key_file: PathBuf::from("test-agent.key"),
+            interval: DEFAULT_INTERVAL_SECONDS,
             once: true,
         }
     }
@@ -201,14 +420,12 @@ mod tests {
     }
 
     #[test]
-    fn parses_required_arguments() {
+    fn parses_arguments_and_requires_server_and_node() {
         let parsed = parse_args([
             "--server".to_owned(),
             "http://127.0.0.1:8000".to_owned(),
             "--node".to_owned(),
             "node-1".to_owned(),
-            "--token".to_owned(),
-            "abc".to_owned(),
             "--once".to_owned(),
         ])
         .expect("arguments parse")
@@ -216,28 +433,65 @@ mod tests {
 
         assert_eq!(parsed.server, "http://127.0.0.1:8000");
         assert_eq!(parsed.node, "node-1");
-        assert_eq!(parsed.interval, 30);
+        assert_eq!(parsed.interval, DEFAULT_INTERVAL_SECONDS);
         assert!(parsed.once);
         assert!(parse_args(["--node".to_owned(), "node-1".to_owned()]).is_err());
     }
 
     #[test]
     fn runs_ping_jobs_and_rejects_unknown_kinds() {
-        let (status, output) = execute("noop.ping", "{}");
+        let (status, output, error, logs) = execute("noop.ping", "{}");
         assert_eq!(status, "completed");
-        assert!(output.contains("\"pong\":true") || output.contains("\"pong\": true"));
+        assert!(output.expect("output").contains("\"pong\":true"));
+        assert!(error.is_none());
+        assert_eq!(logs.len(), 1);
 
-        let (status, output) = execute("shell.exec", "rm -rf /");
+        let (status, _, error, _) = execute("shell.exec", "rm -rf /");
         assert_eq!(status, "failed");
-        assert!(output.contains("Unsupported job kind"));
+        assert!(error.expect("error").contains("Unsupported job kind"));
+    }
+
+    #[test]
+    fn rejects_jobs_with_a_tampered_signature() {
+        let (server_seed, server_public_key) = generate_keypair().expect("server keypair");
+        let job = JobDescriptor {
+            id: 4,
+            kind: "noop.ping".to_owned(),
+            payload: Some("{}".to_owned()),
+            idempotency_key: "key-4".to_owned(),
+            attempts: 1,
+            max_attempts: 3,
+            signature: String::new(),
+        };
+        let message = job_signing_input(job.id, &job.idempotency_key, &job.kind, &job.payload);
+        let signature = sign_base64(&server_seed, &message).expect("signature");
+
+        assert!(verify_base64(&server_public_key, &message, &signature));
+        let tampered = job_signing_input(
+            job.id,
+            &job.idempotency_key,
+            &job.kind,
+            &Some("{\"evil\":true}".to_owned()),
+        );
+        assert!(!verify_base64(&server_public_key, &tampered, &signature));
+    }
+
+    #[test]
+    fn missing_key_file_and_token_fails_enrollment() {
+        let error = load_or_enroll(&config()).expect_err("must fail");
+
+        assert!(error.contains("--token"));
     }
 
     #[test]
     fn cycle_requires_a_reachable_server() {
-        // A server on a closed local port must fail instead of silently succeeding.
         let mut broken = config();
         broken.server = "http://127.0.0.1:9".to_owned();
+        let state = AgentState {
+            private_key: generate_keypair().expect("keypair").0,
+            server_public_key: generate_keypair().expect("keypair").1,
+        };
 
-        assert!(cycle(&broken).is_err());
+        assert!(cycle(&broken, &state).is_err());
     }
 }
