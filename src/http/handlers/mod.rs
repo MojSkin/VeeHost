@@ -1,5 +1,6 @@
 pub mod admin;
 pub mod admin_users;
+pub mod audit_logs;
 pub mod auth;
 pub mod dashboard;
 pub mod locale;

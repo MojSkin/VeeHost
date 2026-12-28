@@ -1,6 +1,7 @@
 pub const ADMIN_ACCESS: &str = "admin.access";
 pub const TRANSLATIONS_MANAGE: &str = "translations.manage";
 pub const USERS_VIEW: &str = "users.view";
+pub const AUDIT_VIEW: &str = "audit.view";
 
 pub const ADMIN_ROLE: &str = "admin";
 pub const CUSTOMER_ROLE: &str = "customer";
@@ -65,6 +66,11 @@ pub const CATALOG: &[Definition] = &[
     Definition {
         name: "backups.manage",
         label: "Manage backups and restores",
+        group_name: "Operations",
+    },
+    Definition {
+        name: AUDIT_VIEW,
+        label: "View the audit log",
         group_name: "Operations",
     },
 ];
