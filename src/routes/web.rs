@@ -1,8 +1,8 @@
-use laravel::auth::{Authenticate, RedirectIfAuthenticated};
+use laravel::auth::{Authenticate, RedirectIfAuthenticated, RequirePassword};
 use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
-use crate::http::handlers::{admin, auth, dashboard, welcome};
+use crate::http::handlers::{admin, auth, dashboard, passwords, security, two_factor, welcome};
 
 pub fn routes(route: &mut Router) {
     route.get("/", welcome::show);
@@ -14,6 +14,18 @@ pub fn routes(route: &mut Router) {
         route
             .post("/register", auth::register)
             .middleware(Throttle::per_minute(20));
+
+        route.get("/two-factor-challenge", two_factor::show_challenge);
+        route.post("/two-factor-challenge", two_factor::challenge);
+
+        route.get("/forgot-password", passwords::show_forgot_password);
+        route
+            .post("/forgot-password", passwords::send_reset_link)
+            .middleware(Throttle::per_minute(10));
+        route.get("/reset-password/{token}", passwords::show_reset_password);
+        route
+            .post("/reset-password", passwords::reset_password)
+            .middleware(Throttle::per_minute(10));
     });
 
     route.middleware(Authenticate).group(|route| {
@@ -21,6 +33,32 @@ pub fn routes(route: &mut Router) {
         route.post("/logout", auth::logout);
 
         route.get("/admin", admin::dashboard);
+
+        route.get("/confirm-password", security::show_confirm_password);
+        route
+            .post("/confirm-password", security::confirm_password)
+            .middleware(Throttle::per_minute(10));
+    });
+
+    route.middleware(RequirePassword::default()).group(|route| {
+        route.get("/settings/security", security::show);
+
+        route.post("/settings/two-factor", security::enable);
+        route.post("/settings/two-factor/confirm", security::confirm);
+        route
+            .post(
+                "/settings/two-factor/recovery-codes",
+                security::regenerate_recovery_codes,
+            )
+            .middleware(Throttle::per_minute(10));
+        route.post("/settings/two-factor/disable", security::disable);
+
+        route
+            .post("/settings/password", security::update_password)
+            .middleware(Throttle::per_minute(10));
+        route
+            .post("/settings/other-devices/logout", security::logout_other_devices)
+            .middleware(Throttle::per_minute(10));
     });
 
     route.fallback(async || laravel::abort(404));

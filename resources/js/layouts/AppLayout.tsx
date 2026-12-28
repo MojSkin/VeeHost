@@ -16,11 +16,14 @@ export function AppLayout({ title, children }: Props) {
     const { auth } = usePage<SharedProps>().props;
     const user = auth.user;
     const isAdmin = auth.permissions.includes('admin.access');
-    const isAdminPage = typeof window !== 'undefined' && window.location.pathname.startsWith('/admin');
+    const pathname = typeof window !== 'undefined' ? window.location.pathname : '';
+    const isAdminPage = pathname.startsWith('/admin');
+    const isSecurityPage = pathname.startsWith('/settings');
 
     const navItems = [
-        { href: '/dashboard', label: t('Dashboard'), active: !isAdminPage },
+        { href: '/dashboard', label: t('Dashboard'), active: !isAdminPage && !isSecurityPage },
         ...(isAdmin ? [{ href: '/admin', label: t('Administration'), active: isAdminPage }] : []),
+        { href: '/settings/security', label: t('Security'), active: isSecurityPage },
     ];
 
     return (
