@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Form, Link } from '@inertiajs/vue3';
+import { ref } from 'vue';
 
 import Badge from '../../components/ui/Badge.vue';
 import Button from '../../components/ui/Button.vue';
@@ -55,6 +56,14 @@ const props = defineProps<{
 }>();
 
 const t = useTranslator();
+
+const documentRootInput = ref<HTMLInputElement | null>(null);
+function onWebsiteTypeChange(event: Event) {
+    const value = (event.target as HTMLSelectElement).value;
+    if (documentRootInput.value) {
+        documentRootInput.value.value = value === 'wordpress' ? '.' : 'public';
+    }
+}
 
 function statusVariant(status: string): 'neutral' | 'accent' | 'success' | 'warning' {
     if (status === 'provisioning') return 'accent';
@@ -118,6 +127,7 @@ function documentRootLabel(root: string): string {
                         id="website_type"
                         name="website_type"
                         class="block w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+                        @change="onWebsiteTypeChange"
                     >
                         <option v-for="type in props.websiteTypes" :key="type" :value="type">{{ type }}</option>
                     </select>
@@ -131,6 +141,7 @@ function documentRootLabel(root: string): string {
                         id="document_root"
                         name="document_root"
                         type="text"
+                        ref="documentRootInput"
                         value="public"
                         list="document-root-presets"
                         placeholder="public"

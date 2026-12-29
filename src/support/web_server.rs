@@ -2,13 +2,13 @@ use veehost_protocol::sha256_hex;
 
 use crate::models::{Domain, Website};
 
-pub const SITE_TYPES: &[&str] = &["static", "php", "laravel", "static-build", "process-app", "docker-app"];
+pub const SITE_TYPES: &[&str] = &["static", "php", "laravel", "wordpress", "static-build", "process-app", "docker-app"];
 
 /// The runtime kind a website type needs. `static` and `static-build` use `none` explicitly.
 pub fn runtime_kind_for(website_type: &str) -> Option<&'static str> {
     match website_type {
         "static" | "static-build" => Some("none"),
-        "php" | "laravel" => Some("php-fpm"),
+        "php" | "laravel" | "wordpress" => Some("php-fpm"),
         "process-app" => Some("node"),
         "docker-app" => Some("docker"),
         _ => None,
@@ -153,6 +153,13 @@ fn render_server(website: &Website, names: &str, listen: &str) -> String {
     let root = site_root(website);
 
     match website.website_type.as_str() {
+        "wordpress" => {
+            let version = website.php_version.as_deref().unwrap_or("8.3");
+            format!(
+                "server {{\n{listen}    server_name {names};\n    root {root};\n    index index.php;\n\n    location = /favicon.ico {{\n        log_not_found off;\n        access_log off;\n    }}\n\n    location = /robots.txt {{\n        allow all;\n        log_not_found off;\n        access_log off;\n    }}\n\n    location ~ /\\.(?!well-known) {{\n        deny all;\n    }}\n\n    location = /wp-config.php {{\n        deny all;\n    }}\n\n    location / {{\n        try_files $uri $uri/ /index.php?$args;\n    }}\n\n    location ~ \\.php$ {{\n        include fastcgi_params;\n        fastcgi_pass unix:/run/php/php{version}-fpm-{slug}.sock;\n        fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;\n    }}\n}}\n",
+                slug = website.slug
+            )
+        }
         "php" | "laravel" => {
             let version = website.php_version.as_deref().unwrap_or("8.3");
             format!(
@@ -198,7 +205,7 @@ pub fn render_nginx(website: &Website, domains: &[Domain]) -> String {
 
 /// Render a dedicated PHP-FPM pool for PHP and Laravel sites. Static sites get no pool.
 pub fn render_php_fpm(website: &Website) -> Option<String> {
-    if !matches!(website.website_type.as_str(), "php" | "laravel") {
+    if !matches!(website.website_type.as_str(), "php" | "laravel" | "wordpress") {
         return None;
     }
 
