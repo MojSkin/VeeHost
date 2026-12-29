@@ -315,6 +315,74 @@ async fn local_file_manager_falls_back_to_the_active_release_when_no_mirror_exis
     Ok(())
 }
 
+#[laravel::test(app = app::testing::without_file_manager_root)]
+async fn local_file_manager_reads_and_writes_the_active_release_when_root_is_unset(
+    app: Application,
+) -> laravel::Result<()> {
+    let _guard = FILES_LOCK.lock().await;
+
+    let user = customer().await?;
+    let website = site(&user).await?;
+
+    let release_dir = deployments::release_root(website.tenant_id, website.id).join("release-unset-root");
+    let release_file = release_dir.join("public/index.html");
+    fs::create_dir_all(release_file.parent().expect("release public dir")).expect("create release dir");
+    fs::write(&release_file, "<h1>Active release file</h1>").expect("write release file");
+    fs::write(release_dir.join("release-note.txt"), "release root file").expect("write root file");
+
+    create!(WebsiteRelease {
+        website_id: website.id,
+        version: "release-unset-root",
+        path: release_dir.to_string_lossy().to_string(),
+        commit_hash: None,
+        status: "active",
+        deployed_at: Some(laravel::now()),
+    })
+    .await?;
+
+    // The folder listing comes from the active release root on local disk.
+    app.get(format!("/websites/{}/files", website.id))
+        .acting_as(&user)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .component("Files/Index")
+        .has_count("entries", 2);
+
+    let page = app
+        .get(format!("/websites/{}/files?path=public/index.html", website.id))
+        .acting_as(&user)
+        .await
+        .assert_inertia();
+    assert_eq!(
+        page.prop("file.content").and_then(|value| value.as_str()),
+        Some("<h1>Active release file</h1>")
+    );
+
+    app.post(format!("/websites/{}/files/write", website.id))
+        .acting_as(&user)
+        .form([("path", "public/index.html"), ("content", "<h1>Saved to release</h1>")])
+        .await
+        .assert_redirect_to(format!("/websites/{}/files?path=public", website.id));
+    assert_eq!(
+        fs::read_to_string(&release_file).expect("read updated release file"),
+        "<h1>Saved to release</h1>"
+    );
+
+    app.post(format!("/websites/{}/files/write", website.id))
+        .acting_as(&user)
+        .form([("path", "release-note.txt"), ("content", "updated root file")])
+        .await
+        .assert_redirect_to(format!("/websites/{}/files", website.id));
+    assert_eq!(
+        fs::read_to_string(release_dir.join("release-note.txt")).expect("read updated root file"),
+        "updated root file"
+    );
+
+    let _ = fs::remove_dir_all(release_dir);
+    Ok(())
+}
+
 #[laravel::test]
 async fn other_customers_cannot_browse_or_edit_website_files(app: Application) -> laravel::Result<()> {
     let _guard = FILES_LOCK.lock().await;
