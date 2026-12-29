@@ -226,6 +226,10 @@ pub struct RemoveLocale {
 pub async fn destroy_locale(user: Authenticated<User>, Valid(form): Valid<RemoveLocale>) -> laravel::Result<Redirect> {
     access::authorize(&user, permissions::TRANSLATIONS_MANAGE).await?;
 
+    if locales::is_file_backed(&form.code) {
+        invalid!(code => "This language is defined by a file and cannot be deleted.");
+    }
+
     Translation::query()
         .filter(Translation::locale.eq(&form.code))
         .delete()

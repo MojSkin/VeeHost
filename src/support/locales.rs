@@ -12,6 +12,7 @@ pub struct Locale {
     pub name: String,
     pub direction: String,
     pub calendar: String,
+    pub file_backed: bool,
 }
 
 pub struct Definition {
@@ -33,7 +34,9 @@ pub fn direction(code: &str) -> &'static str {
 /// Adding a language needs no code change: add `lang/<code>.json` and, optionally,
 /// a `language_name` entry. Database locales work the same way through the translations table.
 pub async fn available() -> laravel::Result<Vec<Locale>> {
-    let mut codes: BTreeMap<String, String> = file_locales();
+    let file_locales = file_locales();
+    let file_codes: std::collections::HashSet<String> = file_locales.keys().cloned().collect();
+    let mut codes: BTreeMap<String, String> = file_locales;
     let rows = Translation::query().get().await?;
 
     let names: BTreeMap<String, String> = rows
@@ -73,6 +76,7 @@ pub async fn available() -> laravel::Result<Vec<Locale>> {
                 .unwrap_or_else(|| "gregorian".to_owned()),
             code: code.clone(),
             name: names.get(&code).cloned().unwrap_or(name),
+            file_backed: file_codes.contains(&code),
         })
         .collect())
 }
@@ -111,4 +115,11 @@ fn file_locales() -> BTreeMap<String, String> {
     }
 
     locales
+}
+
+/// Whether a locale is backed by a file in `lang/`. Such locales cannot be fully
+/// deleted; only their database overrides can be removed.
+pub fn is_file_backed(code: &str) -> bool {
+    let directory = config().app.base_path.join("lang");
+    directory.join(format!("{code}.json")).is_file()
 }
