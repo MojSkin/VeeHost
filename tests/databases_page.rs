@@ -312,3 +312,89 @@ async fn databases_forms_return_server_errors(app: Application) -> laravel::Resu
 
     Ok(())
 }
+
+#[laravel::test]
+async fn retry_password_rotation_handles_missing_and_forbidden_users(app: Application) -> laravel::Result<()> {
+    let user = customer().await?;
+    let site = website(&user, "retry-access").await?;
+    let database = create!(Database {
+        tenant_id: site.tenant_id,
+        website_id: Some(site.id),
+        name: "retry_db",
+        engine: "postgresql",
+        charset: Some("UTF8"),
+        path: None,
+        status: "active",
+        size_bytes: None,
+    })
+    .await?;
+    let database_user = create!(DatabaseUser {
+        tenant_id: site.tenant_id,
+        database_id: Some(database.id),
+        username: "retry_user",
+        host: "localhost",
+        password_encrypted: Some("secret-value"),
+        status: "failed",
+    })
+    .await?;
+
+    // Missing user returns 404.
+    app.post("/database-users/999999/retry-password-rotation")
+        .acting_as(&user)
+        .await
+        .assert_not_found();
+
+    // Another customer cannot retry someone else's user.
+    let stranger = customer().await?;
+    app.post(format!("/database-users/{}/retry-password-rotation", database_user.id))
+        .acting_as(&stranger)
+        .await
+        .assert_forbidden();
+    assert_eq!(
+        DatabaseUser::query()
+            .filter(DatabaseUser::id.eq(database_user.id))
+            .first_or_fail()
+            .await?
+            .status,
+        "failed"
+    );
+
+    // Tenant isolation: a second tenant's user is not reachable by the first user.
+    let other = customer().await?;
+    let other_site = website(&other, "retry-other").await?;
+    let other_database = create!(Database {
+        tenant_id: other_site.tenant_id,
+        website_id: Some(other_site.id),
+        name: "other_retry_db",
+        engine: "postgresql",
+        charset: Some("UTF8"),
+        path: None,
+        status: "active",
+        size_bytes: None,
+    })
+    .await?;
+    let other_user = create!(DatabaseUser {
+        tenant_id: other_site.tenant_id,
+        database_id: Some(other_database.id),
+        username: "other_retry_user",
+        host: "localhost",
+        password_encrypted: Some("other-secret"),
+        status: "failed",
+    })
+    .await?;
+
+    app.post(format!("/database-users/{}/retry-password-rotation", other_user.id))
+        .acting_as(&user)
+        .await
+        .assert_forbidden();
+    assert_eq!(
+        DatabaseUser::query()
+            .filter(DatabaseUser::id.eq(other_user.id))
+            .first_or_fail()
+            .await?
+            .status,
+        "failed"
+    );
+
+    Ok(())
+}
