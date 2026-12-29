@@ -208,7 +208,7 @@ onMounted(() => {
             <!-- Hero -->
             <section id="home" class="relative overflow-hidden px-5 py-20 md:py-[90px]">
                 <div
-                    class="pointer-events-none absolute -left-24 -top-60 size-[520px] rounded-full bg-[#d4af37] opacity-[0.06] blur-[90px]"
+                    class="pointer-events-none absolute -start-24 -top-60 size-[520px] rounded-full bg-[#d4af37] opacity-[0.06] blur-[90px]"
                 />
                 <div class="mx-auto grid w-full max-w-[1160px] items-center gap-12 md:grid-cols-2 md:gap-16">
                     <div>
@@ -360,7 +360,7 @@ onMounted(() => {
                         <div
                             v-for="(s, i) in architecture.steps"
                             :key="s.title"
-                            class="arch-step min-h-[350px] border-r-2 border-[#2a3140] px-6 py-10 opacity-40 transition-opacity"
+                            class="arch-step min-h-[350px] border-s-2 border-[#2a3140] px-6 py-10 opacity-40 transition-opacity"
                             :class="{ active: i === activeStep, '!opacity-100 !border-[#d4af37]': i === activeStep }"
                             :data-step="i"
                         >
@@ -579,7 +579,7 @@ onMounted(() => {
             </section>
         </main>
 
-        <footer class="mt-24 border-t border-[#2a3140] px-5 py-9">
+        <footer class="mt-24 border-t border-[#2a3140] px-5 pt-9 pb-24 md:pb-9">
             <div class="mx-auto flex w-full max-w-[1160px] flex-wrap items-center justify-between gap-5">
                 <a href="#home" class="flex items-center gap-2.5 text-lg font-bold tracking-tight">
                     <span
