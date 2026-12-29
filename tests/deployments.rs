@@ -1,0 +1,108 @@
+use app::models::{Role, Tenant, User, Website, WebsiteRelease};
+use app::support::permissions as catalog;
+use laravel::model::create;
+use laravel::testing::prelude::*;
+use std::process::Command;
+
+async fn admin() -> laravel::Result<User> {
+    let admin = User::factory().create().await?;
+    let r = Role::query().filter(Role::name.eq(catalog::ADMIN_ROLE)).first_or_fail().await?;
+    admin.roles().attach(r.id).await?;
+    Ok(admin)
+}
+
+async fn site(user: &User) -> laravel::Result<Website> {
+    let tenant = create!(Tenant {
+        name: format!("Deploy Tenant {}", user.id),
+        slug: format!("deploy-tenant-{}", user.id),
+        owner_id: Some(user.id),
+        status: "active",
+    })
+    .await?;
+
+    create!(Website {
+        tenant_id: tenant.id,
+        owner_id: Some(user.id),
+        name: format!("Deploy Site {}", user.id),
+        slug: format!("deploy-site-{}", user.id),
+        primary_domain: None,
+        website_type: "static",
+        document_root: "public",
+        status: "active",
+    })
+    .await
+}
+
+fn make_git_repo() -> String {
+    let dir = std::env::temp_dir().join(format!("veehost-test-repo-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("index.html"), "hello").unwrap();
+    Command::new("git").args(["init"]).current_dir(&dir).status().unwrap();
+    Command::new("git").args(["config", "user.email", "t@t.com"]).current_dir(&dir).status().unwrap();
+    Command::new("git").args(["config", "user.name", "t"]).current_dir(&dir).status().unwrap();
+    Command::new("git").args(["add", "."]).current_dir(&dir).status().unwrap();
+    Command::new("git").args(["commit", "-m", "init"]).current_dir(&dir).status().unwrap();
+    dir.to_string_lossy().to_string()
+}
+
+#[laravel::test]
+async fn git_deploy_creates_an_active_release(app: Application) -> laravel::Result<()> {
+    let user = admin().await?;
+    let website = site(&user).await?;
+    let repo = make_git_repo();
+
+    app.post(format!("/websites/{}/deploy/git", website.id))
+        .acting_as(&user)
+        .form([("repo_url", repo.as_str())])
+        .await
+        .assert_redirect_to(&format!("/websites/{}/releases", website.id));
+
+    let releases = WebsiteRelease::query()
+        .filter(WebsiteRelease::website_id.eq(website.id))
+        .get()
+        .await?;
+    assert_eq!(releases.len(), 1);
+    assert_eq!(releases[0].status, "active");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn rollback_restores_a_previous_release(app: Application) -> laravel::Result<()> {
+    let user = admin().await?;
+    let website = site(&user).await?;
+    let repo = make_git_repo();
+
+    app.post(format!("/websites/{}/deploy/git", website.id))
+        .acting_as(&user)
+        .form([("repo_url", repo.as_str())])
+        .await
+        .assert_redirect_to(&format!("/websites/{}/releases", website.id));
+
+    let first = WebsiteRelease::query()
+        .filter(WebsiteRelease::website_id.eq(website.id))
+        .first_or_fail()
+        .await?;
+
+    std::thread::sleep(std::time::Duration::from_secs(1));
+
+    app.post(format!("/websites/{}/deploy/git", website.id))
+        .acting_as(&user)
+        .form([("repo_url", repo.as_str())])
+        .await
+        .assert_redirect_to(&format!("/websites/{}/releases", website.id));
+
+    app.post(format!("/websites/{}/releases/{}/rollback", website.id, first.id))
+        .acting_as(&user)
+        .await
+        .assert_redirect_to(&format!("/websites/{}/releases", website.id));
+
+    let active = WebsiteRelease::query()
+        .filter(WebsiteRelease::website_id.eq(website.id) & WebsiteRelease::status.eq("active"))
+        .first_or_fail()
+        .await?;
+    assert_eq!(active.id, first.id);
+
+    Ok(())
+}

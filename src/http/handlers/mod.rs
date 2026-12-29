@@ -6,6 +6,7 @@ pub mod audit_logs;
 pub mod auth;
 pub mod dashboard;
 pub mod databases;
+pub mod deployments;
 pub mod domains;
 pub mod files;
 pub mod locale;

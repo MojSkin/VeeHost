@@ -19,6 +19,7 @@ thiserror = "2"
 tokio = { version = "1", features = ["fs", "io-util", "macros"] }
 ureq = "3"
 urlencoding = "2"
+zip = "2"
 tracing = "0.1"
 veehost-protocol = { path = "tools/veehost-protocol" }
 
