@@ -1,3 +1,6 @@
+use laravel::model::update;
+
+use crate::models::{Database, DatabaseUser};
 use crate::support::web_server;
 
 /// Database engines supported by the database manager.
@@ -105,6 +108,42 @@ pub fn valid_user_host(host: &str) -> bool {
     }
 
     host == "%" || host == "localhost" || host.parse::<std::net::IpAddr>().is_ok() || web_server::valid_domain(host)
+}
+
+fn payload_u64(payload: Option<&str>, key: &str) -> Option<u64> {
+    let raw = payload?;
+    let value: serde_json::Value = serde_json::from_str(raw).ok()?;
+    value.get(key)?.as_u64()
+}
+
+/// After a database node job finishes, sync the database or database user status.
+pub async fn apply_job_result(kind: &str, payload: Option<&str>, succeeded: bool, retry: bool) -> laravel::Result<()> {
+    let status = if succeeded {
+        "active"
+    } else if retry {
+        "pending"
+    } else {
+        "failed"
+    };
+
+    if matches!(kind, "database.create" | "database_sqlite.create")
+        && let Some(database_id) = payload_u64(payload, "database_id")
+        && let Some(mut database) = Database::query().filter(Database::id.eq(database_id)).first().await?
+    {
+        update!(database { status }).await?;
+    }
+
+    if kind == "database_user.create"
+        && let Some(database_user_id) = payload_u64(payload, "database_user_id")
+        && let Some(mut database_user) = DatabaseUser::query()
+            .filter(DatabaseUser::id.eq(database_user_id))
+            .first()
+            .await?
+    {
+        update!(database_user { status }).await?;
+    }
+
+    Ok(())
 }
 
 /// Private SQLite file path from the guide site layout. The file is never under `current/public`.

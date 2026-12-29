@@ -8,7 +8,7 @@ use serde::Serialize;
 use serde_json::json;
 
 use crate::models::{Database, DatabaseConnection, DatabasePermission, DatabaseUser, User, Website, WebsitePolicy};
-use crate::support::{access, audit, databases as engines, permissions};
+use crate::support::{access, audit, databases as engines, hosting, permissions};
 
 #[laravel::input]
 #[validate(authenticated)]
@@ -198,6 +198,22 @@ async fn managed_database(user: &User, database_id: u64) -> laravel::Result<Data
     Ok(database)
 }
 
+async fn database_website(database: &Database) -> laravel::Result<Option<Website>> {
+    let Some(website_id) = database.website_id else {
+        return Ok(None);
+    };
+
+    Website::query().filter(Website::id.eq(website_id)).first().await
+}
+
+async fn queue_database_job(website: &Website, kind: &str, payload: serde_json::Value) -> laravel::Result<()> {
+    if website.node_id.is_some() {
+        hosting::queue_job(website, kind, payload).await?;
+    }
+
+    Ok(())
+}
+
 pub async fn store(
     user: Authenticated<User>,
     Params(website_id): Params<u64>,
@@ -271,6 +287,34 @@ pub async fn store(
     })
     .await?;
 
+    if engine == "sqlite" {
+        queue_database_job(
+            &website,
+            "database_sqlite.create",
+            json!({
+                "database_id": database.id,
+                "website_id": website.id,
+                "engine": engine,
+                "name": name.as_str(),
+                "path": path.as_deref(),
+            }),
+        )
+        .await?;
+    } else {
+        queue_database_job(
+            &website,
+            "database.create",
+            json!({
+                "database_id": database.id,
+                "website_id": website.id,
+                "engine": engine,
+                "name": name.as_str(),
+                "charset": charset.as_deref(),
+            }),
+        )
+        .await?;
+    }
+
     audit::record(
         Some(&user),
         "databases.created",
@@ -293,6 +337,23 @@ pub async fn destroy(user: Authenticated<User>, Params(database_id): Params<u64>
     let database = managed_database(&user, database_id).await?;
     let name = database.name.clone();
     let engine = database.engine.clone();
+
+    if engine != "sqlite"
+        && let Some(website) = database_website(&database).await?
+    {
+        queue_database_job(
+            &website,
+            "database.delete",
+            json!({
+                "database_id": database.id,
+                "website_id": website.id,
+                "engine": engine.as_str(),
+                "name": name.as_str(),
+            }),
+        )
+        .await?;
+    }
+
     database.delete().await?;
 
     audit::record(
@@ -362,15 +423,34 @@ pub async fn store_user(
         None => None,
     };
 
-    create!(DatabaseUser {
+    let website = database_website(&database).await?;
+    let queued = website.as_ref().is_some_and(|site| site.node_id.is_some());
+    let database_user = create!(DatabaseUser {
         tenant_id: database.tenant_id,
         database_id: Some(database.id),
         username: &username,
         host,
         password_encrypted: password_encrypted.as_deref(),
-        status: "active",
+        status: if queued { "pending" } else { "active" },
     })
     .await?;
+
+    if let Some(website) = website.as_ref() {
+        let mut payload = json!({
+            "database_user_id": database_user.id,
+            "database_id": database.id,
+            "website_id": website.id,
+            "engine": database.engine.as_str(),
+            "database": database.name.as_str(),
+            "username": username.as_str(),
+            "host": host,
+        });
+        if let Some(password) = password {
+            payload["password"] = json!(password);
+        }
+
+        queue_database_job(website, "database_user.create", payload).await?;
+    }
 
     audit::record(
         Some(&user),
@@ -448,6 +528,70 @@ pub async fn rotate_password(
     ))
 }
 
+/// Delete a database user locally and queue removal of the server role or MySQL user.
+pub async fn destroy_user(
+    user: Authenticated<User>,
+    Params(database_user_id): Params<u64>,
+) -> laravel::Result<Redirect> {
+    access::authorize(&user, permissions::DATABASES_MANAGE).await?;
+
+    let Some(database_user) = DatabaseUser::query()
+        .filter(DatabaseUser::id.eq(database_user_id))
+        .first()
+        .await?
+    else {
+        return Err(laravel::abort(404));
+    };
+
+    if !access::can_access_tenant(&user, database_user.tenant_id).await? {
+        return Err(laravel::abort(403));
+    }
+
+    let Some(database_id) = database_user.database_id else {
+        invalid!(database => "The database user is not linked to a database.");
+    };
+    let Some(database) = Database::query()
+        .filter(Database::id.eq(database_id) & Database::tenant_id.eq(database_user.tenant_id))
+        .first()
+        .await?
+    else {
+        return Err(laravel::abort(404));
+    };
+
+    if !engines::supports_server_users(&database.engine) {
+        invalid!(database => "SQLite databases do not support server users.");
+    }
+
+    let username = database_user.username.clone();
+    if let Some(website) = database_website(&database).await? {
+        queue_database_job(
+            &website,
+            "database_user.delete",
+            json!({
+                "database_user_id": database_user.id,
+                "database_id": database.id,
+                "website_id": website.id,
+                "engine": database.engine.as_str(),
+                "database": database.name.as_str(),
+                "username": username.as_str(),
+                "host": database_user.host.as_str(),
+            }),
+        )
+        .await?;
+    }
+
+    database_user.delete().await?;
+
+    audit::record(
+        Some(&user),
+        "databases.user_deleted",
+        &format!("Deleted database user '{}' from database '{}'", username, database.name),
+    )
+    .await?;
+
+    Ok(Redirect::to("/databases").with("status", format!("Database user {} was deleted.", username)))
+}
+
 pub async fn grant(
     user: Authenticated<User>,
     Params(database_id): Params<u64>,
@@ -489,12 +633,31 @@ pub async fn grant(
         invalid!(privilege => "This grant already exists.");
     }
 
-    create!(DatabasePermission {
+    let permission = create!(DatabasePermission {
         database_id: database.id,
         database_user_id: database_user.id,
         privilege: &privilege,
     })
     .await?;
+
+    if let Some(website) = database_website(&database).await? {
+        queue_database_job(
+            &website,
+            "database_grant.add",
+            json!({
+                "permission_id": permission.id,
+                "database_id": database.id,
+                "database_user_id": database_user.id,
+                "website_id": website.id,
+                "engine": database.engine.as_str(),
+                "database": database.name.as_str(),
+                "username": database_user.username.as_str(),
+                "host": database_user.host.as_str(),
+                "privilege": privilege.as_str(),
+            }),
+        )
+        .await?;
+    }
 
     audit::record(
         Some(&user),
@@ -525,6 +688,31 @@ pub async fn revoke(user: Authenticated<User>, Params(permission_id): Params<u64
 
     let database = managed_database(&user, permission.database_id).await?;
     let privilege = permission.privilege.clone();
+
+    if let Some(database_user) = DatabaseUser::query()
+        .filter(DatabaseUser::id.eq(permission.database_user_id) & DatabaseUser::tenant_id.eq(database.tenant_id))
+        .first()
+        .await?
+        && let Some(website) = database_website(&database).await?
+    {
+        queue_database_job(
+            &website,
+            "database_grant.revoke",
+            json!({
+                "permission_id": permission.id,
+                "database_id": database.id,
+                "database_user_id": database_user.id,
+                "website_id": website.id,
+                "engine": database.engine.as_str(),
+                "database": database.name.as_str(),
+                "username": database_user.username.as_str(),
+                "host": database_user.host.as_str(),
+                "privilege": privilege.as_str(),
+            }),
+        )
+        .await?;
+    }
+
     permission.delete().await?;
 
     audit::record(

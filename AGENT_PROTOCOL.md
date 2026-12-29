@@ -129,6 +129,7 @@ The PostgreSQL and MySQL jobs use `VEEHOST_PSQL_BIN` (default `psql`) and `VEEHO
 - `failed` stores `error`. If `attempts < max_attempts`, the job returns to `pending` (response `will_retry: true`). After the last allowed attempt it becomes `failed` with `completed_at`.
 - Every report appends the submitted log entries and a final result entry to `node_job_logs`.
 - When an `ssl.issue` or `ssl.renew` job finishes, the control plane updates the certificate and the related `ssl_deployments` or `ssl_renewals` row. A completed job marks the certificate `issued` with a 90-day expiry. A final failure marks the certificate `failed`. A retry keeps the certificate `pending`.
+- When a `database.create`, `database_sqlite.create` or `database_user.create` job finishes, the control plane updates the `databases.status` or `database_users.status` row. A completed job marks it `active`, a final failure marks it `failed`, and a retry keeps it `pending`.
 
 ## Transport and mutual TLS
 
