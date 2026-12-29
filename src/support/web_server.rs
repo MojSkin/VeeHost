@@ -86,13 +86,19 @@ pub fn valid_port(port: i32) -> bool {
     (1..=65535).contains(&port)
 }
 
+/// Standard site layout from the implementation guide:
+/// /home/veehost/tenants/TENANT_ID/sites/SITE_ID/current/DOCUMENT_ROOT
 pub fn site_root(website: &Website) -> String {
     format!(
-        "/var/www/veehost/{}/{}/{}",
+        "/home/veehost/tenants/{}/sites/{}/current/{}",
         website.tenant_id,
-        website.slug,
+        website.id,
         website.document_root.trim_matches('/')
     )
+}
+
+pub fn site_base_path(website: &Website) -> String {
+    format!("/home/veehost/tenants/{}/sites/{}", website.tenant_id, website.id)
 }
 
 pub fn nginx_config_path(website: &Website) -> String {
