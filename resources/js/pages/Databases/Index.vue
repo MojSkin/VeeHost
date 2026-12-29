@@ -204,12 +204,45 @@ function formatSize(size: number | null): string {
                                 <li
                                     v-for="user in database.users"
                                     :key="user.id"
-                                    class="flex items-center justify-between gap-3 rounded-lg bg-zinc-50 px-3 py-2 text-sm"
+                                    class="rounded-lg bg-zinc-50 px-3 py-2 text-sm"
                                 >
-                                    <span>
-                                        {{ user.username }}<span class="text-xs text-zinc-500">@{{ user.host }}</span>
-                                    </span>
-                                    <Badge :variant="statusVariant(user.status)">{{ user.status }}</Badge>
+                                    <div class="flex items-center justify-between gap-3">
+                                        <span>
+                                            {{ user.username
+                                            }}<span class="text-xs text-zinc-500">@{{ user.host }}</span>
+                                        </span>
+                                        <Badge :variant="statusVariant(user.status)">{{ user.status }}</Badge>
+                                    </div>
+                                    <Form
+                                        v-if="canManage"
+                                        :action="`/database-users/${user.id}/rotate-password`"
+                                        method="post"
+                                        class="mt-2 flex flex-wrap items-end gap-2"
+                                        v-slot="{ errors, processing }"
+                                    >
+                                        <div class="min-w-0 flex-1 space-y-1">
+                                            <label
+                                                :for="`rotate-password-${user.id}`"
+                                                class="block text-xs font-medium text-zinc-600"
+                                            >
+                                                {{ t('New password') }}
+                                            </label>
+                                            <input
+                                                :id="`rotate-password-${user.id}`"
+                                                name="password"
+                                                type="password"
+                                                autocomplete="new-password"
+                                                required
+                                                class="block w-full rounded-lg border border-zinc-300 px-3 py-1.5 text-sm"
+                                            />
+                                            <p v-if="errors.password" class="text-sm text-red-600">
+                                                {{ errors.password }}
+                                            </p>
+                                        </div>
+                                        <Button type="submit" variant="secondary" :disabled="processing">
+                                            {{ t('Rotate password') }}
+                                        </Button>
+                                    </Form>
                                 </li>
                             </ul>
                             <p v-else class="text-sm text-zinc-500">{{ t('No users yet.') }}</p>
