@@ -72,5 +72,17 @@
     "No audit entries yet": "No audit entries yet",
     "Review important events and changes made on the platform.": "Review important events and changes made on the platform.",
     "System": "System",
-    "Time": "Time"
+    "Time": "Time",
+    "Save all": "Save all",
+    "Language settings": "Language settings",
+    "Calendar": "Calendar",
+    "Direction": "Direction",
+    "Save language": "Save language",
+    "New language code": "New language code",
+    "Create language": "Create language",
+    "Delete language": "Delete language",
+    "Gregorian": "Gregorian",
+    "Jalali": "Jalali",
+    "LTR": "LTR",
+    "RTL": "RTL"
 }

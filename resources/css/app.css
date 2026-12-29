@@ -6,9 +6,24 @@
 @source not '../../storage';
 @source not '../../target';
 
+@font-face { font-family: 'Peyda'; src: url('/fonts/peyda/Peyda-Thin.woff2') format('woff2'); font-weight: 100; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Peyda'; src: url('/fonts/peyda/Peyda-ExtraLight.woff2') format('woff2'); font-weight: 200; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Peyda'; src: url('/fonts/peyda/Peyda-Light.woff2') format('woff2'); font-weight: 300; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Peyda'; src: url('/fonts/peyda/Peyda-Regular.woff2') format('woff2'); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Peyda'; src: url('/fonts/peyda/Peyda-Medium.woff2') format('woff2'); font-weight: 500; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Peyda'; src: url('/fonts/peyda/Peyda-SemiBold.woff2') format('woff2'); font-weight: 600; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Peyda'; src: url('/fonts/peyda/Peyda-Bold.woff2') format('woff2'); font-weight: 700; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Peyda'; src: url('/fonts/peyda/Peyda-ExtraBold.woff2') format('woff2'); font-weight: 800; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Peyda'; src: url('/fonts/peyda/Peyda-Black.woff2') format('woff2'); font-weight: 900; font-style: normal; font-display: swap; }
+
 @theme {
     --font-sans:
         'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
         'Segoe UI Symbol', 'Noto Color Emoji';
     --font-serif: 'Instrument Serif', ui-serif, Georgia, serif;
+}
+
+html[lang^="fa"] {
+    --font-sans: 'Peyda', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
+        'Segoe UI Symbol', 'Noto Color Emoji';
 }

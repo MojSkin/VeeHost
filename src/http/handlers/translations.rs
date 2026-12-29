@@ -92,6 +92,46 @@ pub async fn store(user: Authenticated<User>, Valid(form): Valid<SaveTranslation
 
 #[laravel::input]
 #[validate(authenticated)]
+pub struct BulkTranslations {
+    #[validate(required, max_length(16))]
+    locale: String,
+    #[validate(required)]
+    changes: String,
+}
+
+pub async fn store_bulk(user: Authenticated<User>, Valid(form): Valid<BulkTranslations>) -> laravel::Result<Redirect> {
+    access::authorize(&user, permissions::TRANSLATIONS_MANAGE).await?;
+
+    let available = locales::available().await?;
+
+    if !available.iter().any(|locale| locale.code == form.locale) {
+        invalid!(locale => "This language is not available.");
+    }
+
+    let changes: std::collections::BTreeMap<String, String> =
+        serde_json::from_str(&form.changes).unwrap_or_default();
+
+    for (key, value) in &changes {
+        Translation::update_or_create(
+            Translation::locale.eq(&form.locale) & Translation::key.eq(key),
+            create!(Translation { locale: &form.locale, key, value }),
+        )
+        .await?;
+    }
+
+    audit::record(
+        Some(&user),
+        "translations.updated",
+        &format!("Saved {} translation(s) for '{}'", changes.len(), form.locale),
+    )
+    .await?;
+
+    Ok(Redirect::to(format!("/admin/translations?locale={}", form.locale))
+        .with("status", "Translations saved."))
+}
+
+#[laravel::input]
+#[validate(authenticated)]
 pub struct RemoveTranslation {
     #[validate(required, max_length(16))]
     locale: String,
