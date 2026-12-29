@@ -226,6 +226,17 @@ function formatSize(size: number | null): string {
                                         </div>
                                     </div>
                                     <Form
+                                        v-if="canManage && user.status === 'failed'"
+                                        :action="`/database-users/${user.id}/retry-password-rotation`"
+                                        method="post"
+                                        class="mt-2"
+                                        v-slot="{ processing }"
+                                    >
+                                        <Button type="submit" variant="secondary" :disabled="processing">
+                                            {{ t('Retry rotation') }}
+                                        </Button>
+                                    </Form>
+                                    <Form
                                         v-if="canManage"
                                         :action="`/database-users/${user.id}/rotate-password`"
                                         method="post"
