@@ -102,6 +102,8 @@ async fn validation_rules_block_unsafe_values(app: Application) {
 
     assert!(web_server::valid_document_root("public"));
     assert!(web_server::valid_document_root("public/build"));
+    assert!(web_server::valid_document_root("."));
+    assert!(!web_server::valid_document_root(".."));
     assert!(!web_server::valid_document_root("../etc"));
     assert!(!web_server::valid_document_root("/etc/passwd"));
     assert!(!web_server::valid_document_root(".env"));
@@ -341,6 +343,85 @@ async fn unsafe_document_roots_and_domains_are_rejected(app: Application) -> lar
         .form([("name", "not a domain")])
         .await
         .assert_redirect_back_with_errors(&["name"]);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn project_root_document_roots_and_missing_runtime_profiles_work(app: Application) -> laravel::Result<()> {
+    let user = customer().await?;
+
+    for profile in RuntimeProfile::query().get().await? {
+        profile.delete().await?;
+    }
+    assert_eq!(RuntimeProfile::query().count().await?, 0);
+
+    app.post("/websites")
+        .acting_as(&user)
+        .form([
+            ("name", "Static Root"),
+            ("website_type", "static"),
+            ("document_root", "."),
+        ])
+        .await
+        .assert_redirect_to("/websites");
+
+    let static_site = Website::query()
+        .filter(Website::slug.eq("static-root"))
+        .first_or_fail()
+        .await?;
+    assert_eq!(static_site.document_root, ".");
+
+    let static_runtime = RuntimeProfile::query()
+        .filter(RuntimeProfile::id.eq(static_site.runtime_profile_id.unwrap()))
+        .first_or_fail()
+        .await?;
+    assert_eq!(static_runtime.kind, "none");
+
+    let base = format!(
+        "/home/veehost/tenants/{}/sites/{}/current",
+        static_site.tenant_id, static_site.id
+    );
+    assert_eq!(web_server::site_root(&static_site), base);
+    let nginx = WebsiteWebServerConfig::query()
+        .filter(WebsiteWebServerConfig::website_id.eq(static_site.id))
+        .order_by(WebsiteWebServerConfig::version.desc())
+        .first_or_fail()
+        .await?;
+    assert!(nginx.config.contains(&format!("root {base};")));
+    assert!(!nginx.config.contains("/current/."));
+
+    app.post("/websites")
+        .acting_as(&user)
+        .form([
+            ("name", "WordPress Root"),
+            ("website_type", "php"),
+            ("php_version", "8.4"),
+            ("document_root", "."),
+        ])
+        .await
+        .assert_redirect_to("/websites");
+
+    let php_site = Website::query()
+        .filter(Website::slug.eq("wordpress-root"))
+        .first_or_fail()
+        .await?;
+    assert_eq!(php_site.document_root, ".");
+    assert_eq!(php_site.php_version.as_deref(), Some("8.4"));
+
+    let php_runtime = RuntimeProfile::query()
+        .filter(RuntimeProfile::id.eq(php_site.runtime_profile_id.unwrap()))
+        .first_or_fail()
+        .await?;
+    assert_eq!(php_runtime.kind, "php-fpm");
+    assert_eq!(php_runtime.version.as_deref(), Some("8.4"));
+
+    let php_base = format!(
+        "/home/veehost/tenants/{}/sites/{}/current",
+        php_site.tenant_id, php_site.id
+    );
+    let pool = web_server::render_php_fpm(&php_site).expect("php pool");
+    assert!(pool.contains(&format!("chdir = {php_base}")));
 
     Ok(())
 }

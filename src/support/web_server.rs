@@ -49,6 +49,10 @@ pub fn valid_slug(slug: &str) -> bool {
 pub fn valid_document_root(root: &str) -> bool {
     let root = root.trim();
 
+    if root == "." {
+        return true;
+    }
+
     if root.is_empty() || root.len() > 255 || root.starts_with('/') || root.contains('\\') {
         return false;
     }
@@ -89,12 +93,17 @@ pub fn valid_port(port: i32) -> bool {
 /// Standard site layout from the implementation guide:
 /// /home/veehost/tenants/TENANT_ID/sites/SITE_ID/current/DOCUMENT_ROOT
 pub fn site_root(website: &Website) -> String {
-    format!(
-        "/home/veehost/tenants/{}/sites/{}/current/{}",
-        website.tenant_id,
-        website.id,
-        website.document_root.trim_matches('/')
-    )
+    let base = format!(
+        "/home/veehost/tenants/{}/sites/{}/current",
+        website.tenant_id, website.id
+    );
+    let root = website.document_root.trim_matches('/');
+
+    if root.is_empty() || root == "." {
+        base
+    } else {
+        format!("{base}/{root}")
+    }
 }
 
 pub fn site_base_path(website: &Website) -> String {

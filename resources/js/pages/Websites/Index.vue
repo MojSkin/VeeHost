@@ -82,6 +82,10 @@ function canIssue(domain: DomainRow): boolean {
 function canRenew(domain: DomainRow): boolean {
     return Boolean(domain.ssl_certificate_id) && domain.ssl_status !== 'failed' && domain.ssl_status !== 'revoked';
 }
+
+function documentRootLabel(root: string): string {
+    return root === '.' ? t('Project root') : `/${root}`;
+}
 </script>
 
 <template>
@@ -129,9 +133,19 @@ function canRenew(domain: DomainRow): boolean {
                         name="document_root"
                         type="text"
                         value="public"
+                        list="document-root-presets"
+                        placeholder="public"
                         required
                         class="block w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
                     />
+                    <datalist id="document-root-presets">
+                        <option value="public" :label="t('Public folder (Laravel)').toString()" />
+                        <option value="public_html" :label="t('Public HTML (WordPress)').toString()" />
+                        <option value="." :label="t('Project root (WordPress or static)').toString()" />
+                    </datalist>
+                    <p class="text-xs text-zinc-500">
+                        {{ t('Relative to the project root. Use . to serve files from the project root.') }}
+                    </p>
                     <p v-if="errors.document_root" class="text-sm text-red-600">{{ errors.document_root }}</p>
                 </div>
                 <div class="space-y-1.5">
@@ -208,7 +222,8 @@ function canRenew(domain: DomainRow): boolean {
                             <Badge :variant="statusVariant(website.status)">{{ website.status }}</Badge>
                         </div>
                         <p class="mt-1 text-sm text-zinc-600">
-                            {{ website.website_type }} · {{ website.runtime ?? '—' }} · /{{ website.document_root }}
+                            {{ website.website_type }} · {{ website.runtime ?? '—' }} ·
+                            {{ documentRootLabel(website.document_root) }}
                         </p>
                         <p class="text-xs text-zinc-500">
                             {{ website.slug }}<span v-if="website.primary_domain"> · {{ website.primary_domain }}</span>

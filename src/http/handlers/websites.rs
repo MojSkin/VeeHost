@@ -47,6 +47,8 @@ fn runtime_label(profile: &RuntimeProfile) -> String {
 pub async fn index(user: Authenticated<User>) -> laravel::Result<Page> {
     access::authorize(&user, permissions::WEBSITES_VIEW).await?;
 
+    hosting::ensure_runtime_profiles().await?;
+
     let websites = Website::query().order_by(Website::id.desc()).get().await?;
     let runtime_profiles = RuntimeProfile::query()
         .filter(RuntimeProfile::status.eq("active"))
