@@ -133,7 +133,7 @@ pub async fn apply_job_result(kind: &str, payload: Option<&str>, succeeded: bool
         update!(database { status }).await?;
     }
 
-    if kind == "database_user.create"
+    if matches!(kind, "database_user.create" | "database_user.rotate_password")
         && let Some(database_user_id) = payload_u64(payload, "database_user_id")
         && let Some(mut database_user) = DatabaseUser::query()
             .filter(DatabaseUser::id.eq(database_user_id))

@@ -871,6 +871,32 @@ fn build_database_command(kind: &str, payload: &str) -> Result<DatabaseCommand, 
                 format!("{kind} completed for user {username}"),
             )
         }
+        "database_user.rotate_password" => {
+            let parsed: DatabaseUserPayload = parse_database_payload(payload)?;
+            let engine = DatabaseEngine::parse(&parsed.engine)?;
+            let username = database_identifier(&parsed.username, "username")?;
+            let host = database_host(parsed.host.as_deref())?;
+            let password = database_password(parsed.password.as_deref())?
+                .ok_or_else(|| "The database user password is required.".to_owned())?;
+            let sql = match engine {
+                DatabaseEngine::Postgres => format!(
+                    "ALTER ROLE \"{username}\" WITH PASSWORD {};",
+                    postgres_literal(password)
+                ),
+                DatabaseEngine::MySql => format!(
+                    "ALTER USER {}@{} IDENTIFIED BY {};",
+                    mysql_literal(&username),
+                    mysql_literal(&host),
+                    mysql_literal(password)
+                ),
+            };
+            (
+                engine,
+                sql,
+                json!({ "kind": kind, "engine": engine.label(), "username": username, "host": host }),
+                format!("{kind} completed for user {username}"),
+            )
+        }
         "database_grant.add" | "database_grant.revoke" => {
             let parsed: DatabaseGrantPayload = parse_database_payload(payload)?;
             let engine = DatabaseEngine::parse(&parsed.engine)?;
@@ -1078,6 +1104,7 @@ fn execute(kind: &str, payload: &str) -> (&'static str, Option<String>, Option<S
         | "database.delete"
         | "database_user.create"
         | "database_user.delete"
+        | "database_user.rotate_password"
         | "database_grant.add"
         | "database_grant.revoke" => run_database_job(kind, payload),
         "database_sqlite.create" => run_sqlite_create(payload),
@@ -1264,6 +1291,11 @@ mod tests {
         assert_eq!(status, "failed");
         assert!(error.expect("error").contains("host"));
 
+        let payload = json!({ "engine": "postgresql", "username": "app_user" }).to_string();
+        let (status, _, error, _) = execute("database_user.rotate_password", &payload);
+        assert_eq!(status, "failed");
+        assert!(error.expect("error").contains("password"));
+
         let payload = json!({ "path": "../app.sqlite" }).to_string();
         let (status, _, error, _) = execute("database_sqlite.create", &payload);
         assert_eq!(status, "failed");
@@ -1313,6 +1345,18 @@ mod tests {
                 "database_user.delete",
                 json!({ "engine": "mysql", "username": "shop_user", "host": "localhost" }).to_string(),
                 "DROP USER IF EXISTS 'shop_user'@'localhost';",
+                "--batch",
+            ),
+            (
+                "database_user.rotate_password",
+                json!({ "engine": "postgresql", "username": "app_user", "password": "p'ass" }).to_string(),
+                "ALTER ROLE \"app_user\" WITH PASSWORD 'p''ass';",
+                "--dbname=postgres",
+            ),
+            (
+                "database_user.rotate_password",
+                json!({ "engine": "mysql", "username": "shop_user", "host": "%", "password": "s3cret!" }).to_string(),
+                "ALTER USER 'shop_user'@'%' IDENTIFIED BY 's3cret!';",
                 "--batch",
             ),
             (

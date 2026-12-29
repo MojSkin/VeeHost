@@ -506,11 +506,28 @@ pub async fn rotate_password(
         invalid!(password => "The password is not valid.");
     }
 
+    let website = database_website(&database).await?;
+    let queued = website.as_ref().is_some_and(|site| site.node_id.is_some());
     let password_encrypted = laravel::crypt::encrypt_string(password)?;
     update!(database_user {
         password_encrypted: Some(password_encrypted.as_str()),
+        status: if queued { "pending" } else { "active" },
     })
     .await?;
+
+    if let Some(website) = website.as_ref() {
+        let mut payload = json!({
+            "database_user_id": database_user.id,
+            "database_id": database.id,
+            "website_id": website.id,
+            "engine": database.engine.as_str(),
+            "database": database.name.as_str(),
+            "username": database_user.username.as_str(),
+            "host": database_user.host.as_str(),
+        });
+        payload["password"] = json!(password);
+        queue_database_job(website, "database_user.rotate_password", payload).await?;
+    }
 
     audit::record(
         Some(&user),
@@ -522,10 +539,16 @@ pub async fn rotate_password(
     )
     .await?;
 
-    Ok(Redirect::to("/databases").with(
-        "status",
-        format!("Password for database user {} was rotated.", database_user.username),
-    ))
+    let message = if queued {
+        format!(
+            "Password rotation for database user {} was queued.",
+            database_user.username
+        )
+    } else {
+        format!("Password for database user {} was rotated.", database_user.username)
+    };
+
+    Ok(Redirect::to("/databases").with("status", message))
 }
 
 /// Delete a database user locally and queue removal of the server role or MySQL user.
