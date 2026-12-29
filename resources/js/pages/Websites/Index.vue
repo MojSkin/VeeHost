@@ -13,6 +13,9 @@ type DomainRow = {
     kind: string;
     status: string;
     ssl_enabled: boolean;
+    ssl_certificate_id: number | null;
+    ssl_status: string | null;
+    ssl_expires_at: string | null;
 };
 
 type WebsiteRow = {
@@ -58,6 +61,26 @@ function statusVariant(status: string): 'neutral' | 'accent' | 'success' | 'warn
     if (status === 'pending') return 'warning';
     if (status === 'active') return 'success';
     return 'neutral';
+}
+
+function sslStatusVariant(status: string | null): 'neutral' | 'accent' | 'success' | 'warning' {
+    if (status === 'issued' || status === 'active') return 'success';
+    if (status === 'pending') return 'warning';
+    return 'neutral';
+}
+
+function formatDate(value: string | null): string {
+    if (!value) return '—';
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString();
+}
+
+function canIssue(domain: DomainRow): boolean {
+    return !domain.ssl_certificate_id || domain.ssl_status === 'failed' || domain.ssl_status === 'revoked';
+}
+
+function canRenew(domain: DomainRow): boolean {
+    return Boolean(domain.ssl_certificate_id) && domain.ssl_status !== 'failed' && domain.ssl_status !== 'revoked';
 }
 </script>
 
@@ -210,22 +233,57 @@ function statusVariant(status: string): 'neutral' | 'accent' | 'success' | 'warn
                             <li
                                 v-for="domain in website.domains"
                                 :key="domain.id"
-                                class="flex items-center justify-between gap-3 rounded-lg bg-zinc-50 px-3 py-2 text-sm"
+                                class="rounded-lg bg-zinc-50 px-3 py-2 text-sm"
                             >
-                                <span
-                                    >{{ domain.name }}
-                                    <span class="text-xs text-zinc-500">({{ domain.kind }})</span></span
-                                >
-                                <Form
-                                    v-if="canManage"
-                                    :action="`/domains/${domain.id}/delete`"
-                                    method="post"
-                                    v-slot="{ processing }"
-                                >
-                                    <Button type="submit" variant="ghost" :disabled="processing">{{
-                                        t('Remove')
-                                    }}</Button>
-                                </Form>
+                                <div class="flex flex-wrap items-center justify-between gap-3">
+                                    <span
+                                        >{{ domain.name }}
+                                        <span class="text-xs text-zinc-500">({{ domain.kind }})</span></span
+                                    >
+                                    <Badge v-if="domain.ssl_status" :variant="sslStatusVariant(domain.ssl_status)">{{
+                                        domain.ssl_status
+                                    }}</Badge>
+                                    <Badge v-else variant="neutral">{{ t('No certificate') }}</Badge>
+                                </div>
+                                <div class="mt-2 flex flex-wrap items-center justify-between gap-2">
+                                    <span class="text-xs text-zinc-500">
+                                        <template v-if="domain.ssl_expires_at">
+                                            {{ t('Expires') }}: {{ formatDate(domain.ssl_expires_at) }}
+                                        </template>
+                                        <template v-else>{{ t('SSL is not configured.') }}</template>
+                                    </span>
+                                    <div v-if="canManage" class="flex flex-wrap items-center gap-1">
+                                        <Form
+                                            v-if="canIssue(domain)"
+                                            :action="`/domains/${domain.id}/ssl/issue`"
+                                            method="post"
+                                            v-slot="{ processing }"
+                                        >
+                                            <Button type="submit" variant="secondary" :disabled="processing">{{
+                                                t('Issue certificate')
+                                            }}</Button>
+                                        </Form>
+                                        <Form
+                                            v-if="canRenew(domain)"
+                                            :action="`/ssl-certificates/${domain.ssl_certificate_id}/renew`"
+                                            method="post"
+                                            v-slot="{ processing }"
+                                        >
+                                            <Button type="submit" variant="secondary" :disabled="processing">{{
+                                                t('Renew certificate')
+                                            }}</Button>
+                                        </Form>
+                                        <Form
+                                            :action="`/domains/${domain.id}/delete`"
+                                            method="post"
+                                            v-slot="{ processing }"
+                                        >
+                                            <Button type="submit" variant="ghost" :disabled="processing">{{
+                                                t('Remove')
+                                            }}</Button>
+                                        </Form>
+                                    </div>
+                                </div>
                             </li>
                         </ul>
                         <p v-else class="text-sm text-zinc-500">{{ t('No domains yet.') }}</p>
