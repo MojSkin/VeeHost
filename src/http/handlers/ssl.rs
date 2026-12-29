@@ -94,7 +94,7 @@ pub async fn issue(user: Authenticated<User>, Params(domain_id): Params<u64>) ->
         return Err(laravel::abort(404));
     };
 
-    let website = managed_website(&user, domain.website_id).await?;
+    let mut website = managed_website(&user, domain.website_id).await?;
 
     if domain.status != "active" {
         invalid!(domain => "Only an active domain can get a certificate.");
@@ -110,6 +110,7 @@ pub async fn issue(user: Authenticated<User>, Params(domain_id): Params<u64>) ->
     update!(domain { ssl_enabled: true }).await?;
 
     request_certificate(&user, &website, &domain).await?;
+    hosting::sync_web_server(&mut website).await?;
 
     Ok(Redirect::to("/websites").with(
         "status",
@@ -161,7 +162,11 @@ pub async fn enable(user: Authenticated<User>, Params(domain_id): Params<u64>) -
     Ok(Redirect::to("/websites").with("status", status))
 }
 
-async fn queue_renewal(user: &User, website: &Website, mut certificate: SslCertificate) -> laravel::Result<Redirect> {
+async fn queue_renewal(
+    user: &User,
+    website: &mut Website,
+    mut certificate: SslCertificate,
+) -> laravel::Result<Redirect> {
     if certificate.status == "revoked" {
         invalid!(certificate => "A revoked certificate cannot be renewed.");
     }
@@ -190,6 +195,8 @@ async fn queue_renewal(user: &User, website: &Website, mut certificate: SslCerti
         .await?;
     }
 
+    hosting::sync_web_server(website).await?;
+
     audit::record(
         Some(user),
         "ssl.renewal_requested",
@@ -213,9 +220,9 @@ pub async fn renew(user: Authenticated<User>, Params(certificate_id): Params<u64
         return Err(laravel::abort(404));
     };
 
-    let website = managed_website(&user, certificate.website_id).await?;
+    let mut website = managed_website(&user, certificate.website_id).await?;
 
-    queue_renewal(&user, &website, certificate).await
+    queue_renewal(&user, &mut website, certificate).await
 }
 
 /// Request a renewal for the latest certificate of an active domain.
@@ -224,13 +231,13 @@ pub async fn renew_domain(user: Authenticated<User>, Params(domain_id): Params<u
         return Err(laravel::abort(404));
     };
 
-    let website = managed_website(&user, domain.website_id).await?;
+    let mut website = managed_website(&user, domain.website_id).await?;
 
     let Some(certificate) = latest_certificate(domain.id).await? else {
         invalid!(certificate => "This domain has no certificate to renew.");
     };
 
-    queue_renewal(&user, &website, certificate).await
+    queue_renewal(&user, &mut website, certificate).await
 }
 
 /// Queue deployment of an issued certificate to the website's server node.

@@ -52,7 +52,25 @@ async fn web_server_config_generation_respects_website_type(app: Application) ->
     let nginx = web_server::render_nginx(&static_site, &[]);
     assert!(nginx.contains("server_name static.example.com;"));
     assert!(nginx.contains("try_files $uri $uri/ =404;"));
+    assert!(!nginx.contains("listen 443 ssl;"));
     assert!(web_server::render_php_fpm(&static_site).is_none());
+
+    let secure_domain = create!(Domain {
+        website_id: static_site.id,
+        tenant_id: tenant.id,
+        name: "static.example.com",
+        kind: "primary",
+        status: "active",
+        ssl_enabled: true,
+    })
+    .await?;
+
+    let secure_nginx = web_server::render_nginx(&static_site, &[secure_domain]);
+    assert!(secure_nginx.contains("listen 80;"));
+    assert!(secure_nginx.contains("listen 443 ssl;"));
+    assert!(secure_nginx.contains("ssl_certificate /etc/letsencrypt/live/static.example.com/fullchain.pem;"));
+    assert!(secure_nginx.contains("ssl_certificate_key /etc/letsencrypt/live/static.example.com/privkey.pem;"));
+    assert!(secure_nginx.contains("try_files $uri $uri/ =404;"));
 
     let php_site = create!(Website {
         tenant_id: tenant.id,

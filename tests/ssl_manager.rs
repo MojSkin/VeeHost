@@ -1,5 +1,6 @@
 use app::models::{
     Domain, Node, NodeJob, Role, SslCertificate, SslDeployment, SslDomain, SslRenewal, Tenant, User, Website,
+    WebsiteWebServerConfig,
 };
 use app::support::permissions as catalog;
 use laravel::model::{create, update};
@@ -100,12 +101,30 @@ async fn issue_creates_certificate_links_domain_and_queues_job(app: Application)
     assert_eq!(deployment.status, "pending");
     assert_eq!(deployment.node_id, Some(node.id));
 
-    let job = NodeJob::query()
+    let jobs = NodeJob::query()
         .filter(NodeJob::node_id.eq(node.id))
+        .order_by(NodeJob::id.asc())
+        .get()
+        .await?;
+    assert_eq!(jobs.len(), 2);
+    assert_eq!(jobs[0].kind, "ssl.issue");
+    assert_eq!(jobs[1].kind, "nginx.apply_site");
+    assert!(jobs.iter().all(|job| job.status == "pending"));
+
+    let nginx = WebsiteWebServerConfig::query()
+        .filter(WebsiteWebServerConfig::website_id.eq(website.id) & WebsiteWebServerConfig::engine.eq("nginx"))
+        .order_by(WebsiteWebServerConfig::version.desc())
         .first_or_fail()
         .await?;
-    assert_eq!(job.kind, "ssl.issue");
-    assert_eq!(job.status, "pending");
+    assert!(nginx.config.contains("listen 443 ssl;"));
+    assert!(nginx.config.contains(&format!(
+        "ssl_certificate /etc/letsencrypt/live/{}/fullchain.pem;",
+        domain.name
+    )));
+    assert!(nginx.config.contains(&format!(
+        "ssl_certificate_key /etc/letsencrypt/live/{}/privkey.pem;",
+        domain.name
+    )));
 
     app.post(format!("/domains/{}/ssl/issue", domain.id))
         .acting_as(&user)
@@ -150,9 +169,14 @@ async fn renew_creates_renewal_and_queues_job(app: Application) -> laravel::Resu
         .await?;
     assert_eq!(certificate.status, "pending");
 
-    let jobs = NodeJob::query().filter(NodeJob::node_id.eq(node.id)).get().await?;
-    assert_eq!(jobs.len(), 1);
+    let jobs = NodeJob::query()
+        .filter(NodeJob::node_id.eq(node.id))
+        .order_by(NodeJob::id.asc())
+        .get()
+        .await?;
+    assert_eq!(jobs.len(), 2);
     assert_eq!(jobs[0].kind, "ssl.renew");
+    assert_eq!(jobs[1].kind, "nginx.apply_site");
 
     Ok(())
 }
@@ -340,9 +364,14 @@ async fn domain_renew_requires_a_certificate_and_queues_job(app: Application) ->
         .await?;
     assert_eq!(certificate.status, "pending");
 
-    let jobs = NodeJob::query().filter(NodeJob::node_id.eq(node.id)).get().await?;
-    assert_eq!(jobs.len(), 1);
+    let jobs = NodeJob::query()
+        .filter(NodeJob::node_id.eq(node.id))
+        .order_by(NodeJob::id.asc())
+        .get()
+        .await?;
+    assert_eq!(jobs.len(), 2);
     assert_eq!(jobs[0].kind, "ssl.renew");
+    assert_eq!(jobs[1].kind, "nginx.apply_site");
 
     Ok(())
 }
