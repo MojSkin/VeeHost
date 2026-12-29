@@ -20,6 +20,8 @@ tokio = { version = "1", features = ["fs", "io-util", "macros"] }
 ureq = "3"
 urlencoding = "2"
 zip = "2"
+base64 = "0.22"
+sha2 = "0.10"
 tracing = "0.1"
 veehost-protocol = { path = "tools/veehost-protocol" }
 

@@ -3,8 +3,8 @@ use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    admin, admin_roles, admin_tenants, admin_users, audit_logs, auth, cron, dashboard, databases, deployments, domains, files, locale, monitoring, nodes, otp, passwords, processes, security,
-    quotas, ssl, translations, two_factor, website_settings, websites, welcome,
+    admin, admin_roles, admin_tenants, admin_users, audit_logs, auth, backups, cron, dashboard, databases, deployments, domains, files, locale, monitoring, nodes, otp, passwords, processes, security,
+    quotas, ssl, translations, two_factor, website_logs, website_settings, websites, welcome,
 };
 
 pub fn routes(route: &mut Router) {
@@ -55,6 +55,12 @@ pub fn routes(route: &mut Router) {
         route.post("/websites/{website}/cron", cron::store);
         route.post("/cron-jobs/{cron}/toggle", cron::toggle);
         route.post("/cron-jobs/{cron}/delete", cron::destroy);
+        route.get("/websites/{website}/backups", backups::index);
+        route.post("/websites/{website}/backups", backups::store);
+        route.post("/backups/{backup}/restore", backups::restore);
+        route.post("/backups/{backup}/delete", backups::destroy);
+        route.get("/backups/{backup}/download", backups::download);
+        route.get("/websites/{website}/logs", website_logs::index);
         route.get("/websites/{website}/releases", deployments::index);
         route.post("/websites/{website}/deploy/zip", deployments::deploy_zip);
         route.post("/websites/{website}/deploy/git", deployments::deploy_git);

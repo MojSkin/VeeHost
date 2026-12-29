@@ -1535,6 +1535,193 @@ fn run_cron_job(payload: &str) -> (&'static str, Option<String>, Option<String>,
     run_cron_with(payload, execute_cron_command)
 }
 
+#[derive(Deserialize)]
+struct BackupCreatePayload {
+    website_id: u64,
+    backup_id: u64,
+    root: String,
+    archive_path: String,
+}
+
+#[derive(Deserialize)]
+struct BackupPathPayload {
+    website_id: u64,
+    backup_id: u64,
+    archive_path: String,
+}
+
+fn valid_node_root(path: &str) -> bool {
+    path.starts_with("/home/veehost/tenants/") && !path.split('/').any(|segment| segment == "..")
+}
+
+fn valid_node_archive(path: &str) -> bool {
+    path.starts_with("/home/veehost/backups/")
+        && path.ends_with(".tar.gz")
+        && !path.split('/').any(|segment| segment == "..")
+}
+
+fn run_backup_create_with<F>(
+    payload: &str,
+    runner: F,
+) -> (&'static str, Option<String>, Option<String>, Vec<JobLogEntry>)
+where
+    F: FnOnce(&str, &str) -> Result<(bool, String, String), String>,
+{
+    let parsed: BackupCreatePayload = match serde_json::from_str(payload) {
+        Ok(value) => value,
+        Err(_) => return failed("The backup payload is not valid.".to_owned()),
+    };
+    if parsed.website_id == 0 || parsed.backup_id == 0 {
+        return failed("The backup identifiers are not valid.".to_owned());
+    }
+    if !valid_node_root(&parsed.root) || !valid_node_archive(&parsed.archive_path) {
+        return failed("The backup paths are not allowed.".to_owned());
+    }
+    match runner(&parsed.root, &parsed.archive_path) {
+        Ok((true, stdout, _)) => {
+            let size_bytes = std::fs::metadata(&parsed.archive_path)
+                .map(|metadata| metadata.len() as i64)
+                .unwrap_or(0);
+            (
+                "completed",
+                Some(
+                    json!({
+                        "website_id": parsed.website_id,
+                        "backup_id": parsed.backup_id,
+                        "size_bytes": size_bytes,
+                        "detail": stdout.trim().chars().take(2048).collect::<String>(),
+                    })
+                    .to_string(),
+                ),
+                None,
+                vec![JobLogEntry {
+                    level: "info".to_owned(),
+                    message: format!("backup.create completed for backup {}", parsed.backup_id),
+                }],
+            )
+        }
+        Ok((false, _, stderr)) => failed(format!("The backup could not be created: {}", stderr.trim().chars().take(2048).collect::<String>())),
+        Err(error) => failed(format!("Could not run the backup command: {error}")),
+    }
+}
+
+fn run_backup_restore_with<F>(
+    payload: &str,
+    runner: F,
+) -> (&'static str, Option<String>, Option<String>, Vec<JobLogEntry>)
+where
+    F: FnOnce(&str, &str) -> Result<(bool, String, String), String>,
+{
+    let parsed: BackupCreatePayload = match serde_json::from_str(payload) {
+        Ok(value) => value,
+        Err(_) => return failed("The backup payload is not valid.".to_owned()),
+    };
+    if parsed.website_id == 0 || parsed.backup_id == 0 {
+        return failed("The backup identifiers are not valid.".to_owned());
+    }
+    if !valid_node_root(&parsed.root) || !valid_node_archive(&parsed.archive_path) {
+        return failed("The backup paths are not allowed.".to_owned());
+    }
+    match runner(&parsed.root, &parsed.archive_path) {
+        Ok((true, _, _)) => (
+            "completed",
+            Some(
+                json!({
+                    "website_id": parsed.website_id,
+                    "backup_id": parsed.backup_id,
+                    "restored": true,
+                })
+                .to_string(),
+            ),
+            None,
+            vec![JobLogEntry {
+                level: "info".to_owned(),
+                message: format!("backup.restore completed for backup {}", parsed.backup_id),
+            }],
+        ),
+        Ok((false, _, stderr)) => failed(format!("The backup could not be restored: {}", stderr.trim().chars().take(2048).collect::<String>())),
+        Err(error) => failed(format!("Could not run the restore command: {error}")),
+    }
+}
+
+fn run_backup_delete_with<F>(
+    payload: &str,
+    remover: F,
+) -> (&'static str, Option<String>, Option<String>, Vec<JobLogEntry>)
+where
+    F: FnOnce(&str) -> Result<(), String>,
+{
+    let parsed: BackupPathPayload = match serde_json::from_str(payload) {
+        Ok(value) => value,
+        Err(_) => return failed("The backup payload is not valid.".to_owned()),
+    };
+    if parsed.website_id == 0 || parsed.backup_id == 0 || !valid_node_archive(&parsed.archive_path) {
+        return failed("The backup paths are not allowed.".to_owned());
+    }
+    match remover(&parsed.archive_path) {
+        Ok(()) => (
+            "completed",
+            Some(json!({"backup_id": parsed.backup_id, "deleted": true}).to_string()),
+            None,
+            vec![JobLogEntry {
+                level: "info".to_owned(),
+                message: format!("backup.delete completed for backup {}", parsed.backup_id),
+            }],
+        ),
+        Err(error) => failed(format!("The backup could not be deleted: {error}")),
+    }
+}
+
+fn execute_backup_create(root: &str, archive_path: &str) -> Result<(bool, String, String), String> {
+    if let Some(parent) = std::path::Path::new(archive_path).parent() {
+        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
+    let tar = std::env::var("VEEHOST_TAR_BIN").unwrap_or_else(|_| "tar".to_owned());
+    let output = Command::new(tar)
+        .args(["-czf", archive_path, "-C", root, "."])
+        .output()
+        .map_err(|error| error.to_string())?;
+    Ok((
+        output.status.success(),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    ))
+}
+
+fn execute_backup_restore(root: &str, archive_path: &str) -> Result<(bool, String, String), String> {
+    std::fs::create_dir_all(root).map_err(|error| error.to_string())?;
+    let tar = std::env::var("VEEHOST_TAR_BIN").unwrap_or_else(|_| "tar".to_owned());
+    let output = Command::new(tar)
+        .args(["-xzf", archive_path, "-C", root])
+        .output()
+        .map_err(|error| error.to_string())?;
+    Ok((
+        output.status.success(),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    ))
+}
+
+fn execute_backup_delete(archive_path: &str) -> Result<(), String> {
+    match std::fs::remove_file(archive_path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+fn run_backup_create(payload: &str) -> (&'static str, Option<String>, Option<String>, Vec<JobLogEntry>) {
+    run_backup_create_with(payload, execute_backup_create)
+}
+
+fn run_backup_restore(payload: &str) -> (&'static str, Option<String>, Option<String>, Vec<JobLogEntry>) {
+    run_backup_restore_with(payload, execute_backup_restore)
+}
+
+fn run_backup_delete(payload: &str) -> (&'static str, Option<String>, Option<String>, Vec<JobLogEntry>) {
+    run_backup_delete_with(payload, execute_backup_delete)
+}
+
 fn execute(kind: &str, payload: &str) -> (&'static str, Option<String>, Option<String>, Vec<JobLogEntry>) {
     if !is_supported_job_kind(kind) {
         let error = format!("Unsupported job kind: {kind}");
@@ -1574,6 +1761,9 @@ fn execute(kind: &str, payload: &str) -> (&'static str, Option<String>, Option<S
         "monitoring.health" => run_monitoring_job(payload),
         "cron.apply" => run_cron_apply(payload),
         "cron.run" => run_cron_job(payload),
+        "backup.create" => run_backup_create(payload),
+        "backup.restore" => run_backup_restore(payload),
+        "backup.delete" => run_backup_delete(payload),
         "process.create" | "process.start" | "process.stop" | "process.restart" | "process.logs" => (
             "completed",
             Some(json!({ "kind": kind }).to_string()),
@@ -1817,6 +2007,67 @@ mod tests {
         let (status, _, error, _) = run_cron_with(&no_job, |_, _| Ok((true, String::new(), String::new())));
         assert_eq!(status, "failed");
         assert!(error.expect("error").contains("identifiers"));
+    }
+
+    #[test]
+    fn backup_jobs_validate_paths_and_use_injected_commands() {
+        let create_payload = json!({
+            "website_id": 42,
+            "backup_id": 9,
+            "root": "/home/veehost/tenants/1/sites/42/current",
+            "archive_path": "/home/veehost/backups/42/backup-9.tar.gz"
+        })
+        .to_string();
+        let (status, output, error, logs) = run_backup_create_with(&create_payload, |root, archive| {
+            assert_eq!(root, "/home/veehost/tenants/1/sites/42/current");
+            assert_eq!(archive, "/home/veehost/backups/42/backup-9.tar.gz");
+            Ok((true, String::new(), String::new()))
+        });
+        assert_eq!(status, "completed");
+        assert!(output.expect("output").contains("backup_id\":9"));
+        assert!(error.is_none());
+        assert_eq!(logs.len(), 1);
+
+        let (status, _, error, _) = run_backup_create_with(&create_payload, |_, _| {
+            Ok((false, String::new(), "disk full".to_owned()))
+        });
+        assert_eq!(status, "failed");
+        assert!(error.expect("error").contains("disk full"));
+
+        let unsafe_payload = json!({
+            "website_id": 42,
+            "backup_id": 9,
+            "root": "/etc",
+            "archive_path": "/home/veehost/backups/42/backup-9.tar.gz"
+        })
+        .to_string();
+        let (status, _, error, _) = run_backup_create_with(&unsafe_payload, |_, _| Ok((true, String::new(), String::new())));
+        assert_eq!(status, "failed");
+        assert!(error.expect("error").contains("paths"));
+
+        let restore_payload = json!({
+            "website_id": 42,
+            "backup_id": 9,
+            "root": "/home/veehost/tenants/1/sites/42/current",
+            "archive_path": "/home/veehost/backups/42/backup-9.tar.gz"
+        })
+        .to_string();
+        let (status, output, _, _) = run_backup_restore_with(&restore_payload, |_, _| Ok((true, String::new(), String::new())));
+        assert_eq!(status, "completed");
+        assert!(output.expect("output").contains("restored\":true"));
+
+        let delete_payload = json!({
+            "website_id": 42,
+            "backup_id": 9,
+            "archive_path": "/home/veehost/backups/42/backup-9.tar.gz"
+        })
+        .to_string();
+        let (status, output, _, _) = run_backup_delete_with(&delete_payload, |archive| {
+            assert_eq!(archive, "/home/veehost/backups/42/backup-9.tar.gz");
+            Ok(())
+        });
+        assert_eq!(status, "completed");
+        assert!(output.expect("output").contains("deleted\":true"));
     }
 
     #[test]
