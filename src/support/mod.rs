@@ -5,5 +5,6 @@ pub mod file_manager;
 pub mod hosting;
 pub mod locales;
 pub mod permissions;
+pub mod ssl;
 pub mod translations;
 pub mod web_server;

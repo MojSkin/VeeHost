@@ -18,7 +18,13 @@ pub const PROTOCOL_VERSION: u32 = 1;
 pub const CLOCK_SKEW_SECONDS: i64 = 300;
 
 /// Job kinds the agent is allowed to run. Anything else is rejected.
-pub const JOB_KINDS: &[&str] = &["noop.ping", "nginx.apply_site", "php_fpm.apply_pool"];
+pub const JOB_KINDS: &[&str] = &[
+    "noop.ping",
+    "nginx.apply_site",
+    "php_fpm.apply_pool",
+    "ssl.issue",
+    "ssl.renew",
+];
 
 /// Default heartbeat interval in seconds.
 pub const HEARTBEAT_INTERVAL_SECONDS: u64 = 30;
@@ -312,6 +318,8 @@ mod tests {
     #[test]
     fn job_allowlist_is_explicit() {
         assert!(is_supported_job_kind("noop.ping"));
+        assert!(is_supported_job_kind("ssl.issue"));
+        assert!(is_supported_job_kind("ssl.renew"));
         assert!(!is_supported_job_kind("shell.exec"));
     }
 }
