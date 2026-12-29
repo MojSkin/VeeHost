@@ -5,6 +5,7 @@ pub mod deployments;
 pub mod file_manager;
 pub mod hosting;
 pub mod locales;
+pub mod monitoring;
 pub mod permissions;
 pub mod sms;
 pub mod ssl;

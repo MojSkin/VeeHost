@@ -17,7 +17,7 @@ use veehost_protocol::{
 use laravel::config::Section;
 
 use crate::config::services::Agent;
-use crate::models::{Node, NodeCredential, NodeHeartbeat, NodeJob, NodeJobLog, NodeMetric};
+use crate::models::{Node, NodeCredential, NodeHeartbeat, NodeJob, NodeJobLog};
 use crate::support::audit;
 
 const MAX_OUTPUT_BYTES: usize = 64 * 1024;
@@ -320,17 +320,7 @@ pub async fn heartbeat(agent: Section<Agent>, request: Request) -> laravel::Resu
     .await?;
 
     if let Some(metrics) = payload.metrics {
-        create!(NodeMetric {
-            node_id: node.id,
-            cpu_percent: metrics.cpu_percent,
-            memory_percent: metrics.memory_percent,
-            disk_percent: metrics.disk_percent,
-            load_1: metrics.load_1,
-            load_5: metrics.load_5,
-            load_15: metrics.load_15,
-            recorded_at: laravel::now(),
-        })
-        .await?;
+        crate::support::monitoring::record_node_metrics(node.id, &metrics).await?;
     }
 
     Ok(Json(json!(HeartbeatResponse {

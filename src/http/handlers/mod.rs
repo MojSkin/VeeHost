@@ -10,6 +10,7 @@ pub mod deployments;
 pub mod domains;
 pub mod files;
 pub mod locale;
+pub mod monitoring;
 pub mod node_api;
 pub mod nodes;
 pub mod otp;
