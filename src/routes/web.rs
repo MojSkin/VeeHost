@@ -3,7 +3,7 @@ use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    admin, admin_roles, admin_users, audit_logs, auth, dashboard, databases, domains, files, locale, nodes, passwords, security,
+    admin, admin_roles, admin_tenants, admin_users, audit_logs, auth, dashboard, databases, domains, files, locale, nodes, passwords, security,
     ssl, translations, two_factor, website_settings, websites, welcome,
 };
 
@@ -52,6 +52,21 @@ pub fn routes(route: &mut Router) {
         route.get("/databases", databases::index);
         route.post("/websites/{website}/databases", databases::store);
         route.post("/databases/{database}/delete", databases::destroy);
+        route.post("/databases/{database}/backups", databases::backup);
+        route.post("/databases/{database}/backup", databases::backup);
+        route.post("/database-backups/{backup}/restore", databases::restore);
+        route.post("/database-backups/{backup}/restore-backup", databases::restore);
+        route.post("/databases/{database}/backups/{backup}/restore", databases::restore);
+        route.post("/database-backups/{backup}/delete", databases::destroy_backup);
+        route.get("/database-backups/{backup}/download", databases::download_backup);
+        route.get("/databases/{database}/backups/{backup}/download", databases::download_backup);
+        route.post("/databases/{database}/backups/{backup}/delete", databases::destroy_backup);
+        route.post("/databases/{database}/export", databases::export);
+        route.post("/databases/{database}/dump", databases::export);
+        route.post("/databases/{database}/import", databases::import);
+        route.post("/databases/{database}/backup-schedule", databases::backup_schedule);
+        route.post("/databases/{database}/schedule-backup", databases::backup_schedule);
+        route.post("/databases/{database}/backup/schedule", databases::backup_schedule);
         route.post("/databases/{database}/users", databases::store_user);
         route.post(
             "/database-users/{database_user}/rotate-password",
@@ -62,6 +77,8 @@ pub fn routes(route: &mut Router) {
             databases::retry_password_rotation,
         );
         route.post("/database-users/{database_user}/delete", databases::destroy_user);
+        route.get("/database-users/{database_user}/password", databases::reveal_password);
+        route.post("/database-users/{database_user}/password", databases::reveal_password);
         route.post("/databases/{database}/grants", databases::grant);
         route.post("/database-permissions/{permission}/delete", databases::revoke);
         route.get("/websites/{website}/files", files::index);
@@ -85,7 +102,16 @@ pub fn routes(route: &mut Router) {
 
         route.get("/admin", admin::dashboard);
         route.get("/admin/users", admin_users::index);
+        route.get("/admin/tenants", admin_tenants::index);
+        route.post("/admin/tenants/{tenant}/users", admin_tenants::add_member);
+        route.post(
+            "/admin/tenants/{tenant}/users/{user}/delete",
+            admin_tenants::remove_member,
+        );
         route.get("/admin/roles", admin_roles::index);
+        route.post("/admin/roles", admin_roles::store);
+        route.post("/admin/roles/{role}/update", admin_roles::update);
+        route.post("/admin/roles/{role}/delete", admin_roles::destroy);
         route.get("/admin/audit-logs", audit_logs::index);
         route.get("/admin/nodes", nodes::index);
         route.post("/admin/nodes/{node}/rotate", nodes::rotate);

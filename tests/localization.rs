@@ -125,7 +125,7 @@ async fn administrators_can_view_and_save_translation_overrides(app: Application
         .assert_inertia()
         .component("Admin/Translations")
         .has("locales")
-        .has("locale")
+        .has("currentLocale")
         .has("entries");
 
     app.post("/admin/translations")

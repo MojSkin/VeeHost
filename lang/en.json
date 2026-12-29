@@ -25,6 +25,7 @@
     "Password": "Password",
     "Remember me": "Remember me",
     "Restore default": "Restore default",
+    "Permissions": "Permissions",
     "Roles": "Roles",
     "Save": "Save",
     "Sign in": "Sign in",
@@ -87,5 +88,6 @@
     "RTL": "RTL",
     "Files": "Files",
     "No roles yet.": "No roles yet.",
-    "Access profiles and the permissions granted to each role.": "Access profiles and the permissions granted to each role."
+    "Access profiles and the permissions granted to each role.": "Access profiles and the permissions granted to each role.",
+    "This language is provided by a file. Deleting removes database overrides only.": "This language is provided by a file. Deleting removes database overrides only."
 }

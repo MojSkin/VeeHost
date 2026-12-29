@@ -1,6 +1,7 @@
 pub mod admin;
 pub mod admin_roles;
 pub mod admin_users;
+pub mod admin_tenants;
 pub mod audit_logs;
 pub mod auth;
 pub mod dashboard;

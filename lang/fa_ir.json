@@ -25,6 +25,7 @@
     "Password": "رمز عبور",
     "Remember me": "مرا به خاطر بسپار",
     "Restore default": "بازگردانی پیش‌فرض",
+    "Permissions": "مجوزها",
     "Roles": "نقش‌ها",
     "Save": "ذخیره",
     "Sign in": "ورود",
@@ -87,5 +88,6 @@
     "RTL": "راست به چپ",
     "Files": "فایل‌ها",
     "No roles yet.": "هنوز نقشی وجود ندارد.",
-    "Access profiles and the permissions granted to each role.": "پروفایل‌های دسترسی و مجوزهای اعطا شده به هر نقش."
+    "Access profiles and the permissions granted to each role.": "پروفایل‌های دسترسی و مجوزهای اعطا شده به هر نقش.",
+    "This language is provided by a file. Deleting removes database overrides only.": "این زبان توسط فایل تأمین می‌شود. حذف فقط overrideهای پایگاه داده را حذف می‌کند."
 }
