@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Form } from '@inertiajs/vue3';
+import { Form, Link } from '@inertiajs/vue3';
 
 import Badge from '../../components/ui/Badge.vue';
 import Button from '../../components/ui/Button.vue';
@@ -227,15 +227,20 @@ function documentRootLabel(root: string): string {
                             {{ website.slug }}<span v-if="website.primary_domain"> · {{ website.primary_domain }}</span>
                         </p>
                     </div>
-                    <div v-if="canManage" class="flex gap-2">
-                        <Form :action="`/websites/${website.id}/sync`" method="post" v-slot="{ processing }">
-                            <Button type="submit" variant="secondary" :disabled="processing">{{
-                                t('Regenerate config')
-                            }}</Button>
-                        </Form>
-                        <Form :action="`/websites/${website.id}/delete`" method="post" v-slot="{ processing }">
-                            <Button type="submit" variant="ghost" :disabled="processing">{{ t('Delete') }}</Button>
-                        </Form>
+                    <div class="flex gap-2">
+                        <Link :href="`/websites/${website.id}/files`" class="inline-flex h-9 items-center justify-center rounded-lg bg-white px-3 text-sm font-medium text-zinc-900 shadow-xs ring-1 ring-zinc-300 ring-inset transition-colors hover:bg-zinc-50">
+                            {{ t('Files') }}
+                        </Link>
+                        <template v-if="canManage">
+                            <Form :action="`/websites/${website.id}/sync`" method="post" v-slot="{ processing }">
+                                <Button type="submit" variant="secondary" :disabled="processing">{{
+                                    t('Regenerate config')
+                                }}</Button>
+                            </Form>
+                            <Form :action="`/websites/${website.id}/delete`" method="post" v-slot="{ processing }">
+                                <Button type="submit" variant="ghost" :disabled="processing">{{ t('Delete') }}</Button>
+                            </Form>
+                        </template>
                     </div>
                 </div>
 
