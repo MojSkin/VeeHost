@@ -1,12 +1,19 @@
 <script setup lang="ts">
 import { Form, Link, usePage } from '@inertiajs/vue3';
+import { ref } from 'vue';
 
 import AuthLayout from '../../layouts/AuthLayout.vue';
 import { useTranslator } from '../../lib/i18n';
+import { validateRequired } from '../../lib/validation';
 import type { SharedProps } from '../../types';
 
 const t = useTranslator();
 const { status } = usePage<SharedProps>().props;
+const loginForm = ref<any>(null);
+
+function validateLogin() {
+    return validateRequired(loginForm.value, ['email', 'password']);
+}
 </script>
 
 <template>
@@ -23,6 +30,8 @@ const { status } = usePage<SharedProps>().props;
             action="/login"
             method="post"
             :reset-on-success="['password']"
+            ref="loginForm"
+            :on-before="validateLogin"
             class="space-y-5"
             v-slot="{ errors, processing }"
         >

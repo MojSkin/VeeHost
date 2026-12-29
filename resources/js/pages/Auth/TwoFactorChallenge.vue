@@ -6,9 +6,15 @@ import Button from '../../components/ui/Button.vue';
 import Input from '../../components/ui/Input.vue';
 import AuthLayout from '../../layouts/AuthLayout.vue';
 import { useTranslator } from '../../lib/i18n';
+import { validateRequired } from '../../lib/validation';
 
 const t = useTranslator();
 const recovery = ref(false);
+const twoFactorForm = ref<any>(null);
+
+function validateTwoFactor() {
+    return validateRequired(twoFactorForm.value, ['code']);
+}
 </script>
 
 <template>
@@ -20,7 +26,7 @@ const recovery = ref(false);
                 : t('Enter the six-digit code from your authenticator app.')
         "
     >
-        <Form action="/two-factor-challenge" method="post" class="space-y-5" v-slot="{ errors, processing }">
+        <Form action="/two-factor-challenge" method="post" ref="twoFactorForm" :on-before="validateTwoFactor" class="space-y-5" v-slot="{ errors, processing }">
             <Input
                 name="code"
                 type="text"

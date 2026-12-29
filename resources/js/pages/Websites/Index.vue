@@ -3,6 +3,7 @@ import { Form, Link } from '@inertiajs/vue3';
 import { ref } from 'vue';
 
 import Badge from '../../components/ui/Badge.vue';
+import { validateRequired } from '../../lib/validation';
 import Button from '../../components/ui/Button.vue';
 import EmptyState from '../../components/ui/EmptyState.vue';
 import PanelLayout from '../../layouts/PanelLayout.vue';
@@ -57,6 +58,16 @@ const props = defineProps<{
 
 const t = useTranslator();
 
+const websiteForm = ref<any>(null);
+const domainForms = ref<Record<number, any>>({});
+
+function validateWebsite() {
+    return validateRequired(websiteForm.value, ['name', 'document_root']);
+}
+function validateDomain(websiteId: number) {
+    return validateRequired(domainForms.value[websiteId], ['name']);
+}
+
 const documentRootInput = ref<HTMLInputElement | null>(null);
 function onWebsiteTypeChange(event: Event) {
     const value = (event.target as HTMLSelectElement).value;
@@ -108,7 +119,7 @@ function documentRootLabel(root: string): string {
 
         <section v-if="canManage" class="mb-8 rounded-xl border border-zinc-200 bg-white p-5 shadow-xs">
             <h2 class="mb-4 text-base font-semibold">{{ t('Create a website') }}</h2>
-            <Form action="/websites" method="post" class="grid gap-4 sm:grid-cols-2" v-slot="{ errors, processing }">
+            <Form action="/websites" method="post" ref="websiteForm" :on-before="validateWebsite" class="grid gap-4 sm:grid-cols-2" v-slot="{ errors, processing }">
                 <div class="space-y-1.5">
                     <label for="name" class="block text-sm font-medium text-zinc-800">{{ t('Name') }}</label>
                     <input
@@ -321,6 +332,8 @@ function documentRootLabel(root: string): string {
                             v-if="canManage"
                             :action="`/websites/${website.id}/domains`"
                             method="post"
+                            :ref="(el: any) => (domainForms[website.id] = el)"
+                            :on-before="() => validateDomain(website.id)"
                             class="mt-3 flex flex-wrap items-end gap-2"
                             v-slot="{ errors, processing }"
                         >

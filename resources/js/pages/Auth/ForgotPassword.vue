@@ -1,14 +1,21 @@
 <script setup lang="ts">
 import { Form, Link, usePage } from '@inertiajs/vue3';
+import { ref } from 'vue';
 
 import Button from '../../components/ui/Button.vue';
 import Input from '../../components/ui/Input.vue';
 import AuthLayout from '../../layouts/AuthLayout.vue';
 import { useTranslator } from '../../lib/i18n';
+import { validateRequired } from '../../lib/validation';
 import type { SharedProps } from '../../types';
 
 const t = useTranslator();
 const { status } = usePage<SharedProps>().props;
+const forgotForm = ref<any>(null);
+
+function validateForgot() {
+    return validateRequired(forgotForm.value, ['email']);
+}
 </script>
 
 <template>
@@ -24,7 +31,7 @@ const { status } = usePage<SharedProps>().props;
             {{ status }}
         </div>
 
-        <Form action="/forgot-password" method="post" class="space-y-5" v-slot="{ errors, processing }">
+        <Form action="/forgot-password" method="post" ref="forgotForm" :on-before="validateForgot" class="space-y-5" v-slot="{ errors, processing }">
             <Input
                 name="email"
                 type="email"
