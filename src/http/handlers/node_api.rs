@@ -585,6 +585,15 @@ pub async fn complete_job(agent: Section<Agent>, request: Request) -> laravel::R
     crate::support::databases::apply_job_result(&kind, job_payload.as_deref(), status == "completed", will_retry)
         .await?;
 
+    crate::support::monitoring::apply_job_result(
+        &kind,
+        job_payload.as_deref(),
+        status == "completed",
+        will_retry,
+        job.output.as_deref(),
+    )
+    .await?;
+
     Ok(Json(json!(CompleteJobResponse {
         ok: true,
         job_id: job.id,
