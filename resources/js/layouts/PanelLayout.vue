@@ -38,7 +38,12 @@ const isActive = (href: string) => pathname === href || pathname.startsWith(`${h
 const groups = computed<NavGroup[]>(() => [
     {
         label: null,
-        items: [{ href: '/dashboard', label: t('Dashboard'), active: isActive('/dashboard') }],
+        items: [
+            { href: '/dashboard', label: t('Dashboard'), active: isActive('/dashboard') },
+            ...(permissions.value.includes('websites.view')
+                ? [{ href: '/websites', label: t('Websites'), active: isActive('/websites') }]
+                : []),
+        ],
     },
     ...(permissions.value.includes('admin.access')
         ? [

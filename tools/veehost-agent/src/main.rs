@@ -6,7 +6,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
+use std::process::{Command, ExitCode};
 use std::time::Duration;
 
 use serde::de::DeserializeOwned;
@@ -16,7 +16,7 @@ use veehost_protocol::{
     ClaimRequest, ClaimResponse, CompleteJobRequest, CompleteJobResponse, EnrollRequest, EnrollResponse,
     HeartbeatRequest, HeartbeatResponse, JobDescriptor, JobLogEntry, PROTOCOL_VERSION, claim_signing_input,
     complete_signing_input, generate_keypair, heartbeat_signing_input, is_supported_job_kind, job_signing_input,
-    random_hex, sign_base64, unix_now, verify_base64,
+    random_hex, sha256_hex, sign_base64, unix_now, verify_base64,
 };
 
 const AGENT_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -351,7 +351,107 @@ fn run_job(config: &Config, state: &AgentState, job: &JobDescriptor) -> Result<(
 }
 
 /// Run one allowlisted job kind. Unknown kinds are reported as failed and never executed.
-fn execute(kind: &str, _payload: &str) -> (&'static str, Option<String>, Option<String>, Vec<JobLogEntry>) {
+fn failed(error: String) -> (&'static str, Option<String>, Option<String>, Vec<JobLogEntry>) {
+    (
+        "failed",
+        None,
+        Some(error.clone()),
+        vec![JobLogEntry {
+            level: "error".to_owned(),
+            message: error,
+        }],
+    )
+}
+
+#[derive(Deserialize)]
+struct ApplyConfigPayload {
+    path: String,
+    config: String,
+    #[serde(default)]
+    checksum: Option<String>,
+}
+
+/// Write an allowlisted Nginx or PHP-FPM config file and validate it with the server tool.
+fn apply_config(kind: &str, payload: &str) -> (&'static str, Option<String>, Option<String>, Vec<JobLogEntry>) {
+    let parsed: ApplyConfigPayload = match serde_json::from_str(payload) {
+        Ok(value) => value,
+        Err(_) => return failed("The config job payload is not valid.".to_owned()),
+    };
+
+    if parsed.path.is_empty() || parsed.path.len() > 512 || parsed.path.contains("..") || !parsed.path.starts_with('/')
+    {
+        return failed("The config path is not allowed.".to_owned());
+    }
+
+    if parsed.config.len() > 256 * 1024 || parsed.config.contains('\0') {
+        return failed("The config content is not valid.".to_owned());
+    }
+
+    if let Some(expected) = parsed.checksum.as_deref()
+        && sha256_hex(&parsed.config) != expected
+    {
+        return failed("The config checksum does not match.".to_owned());
+    }
+
+    let (env_key, default_base, check_args): (&str, &str, &[&str]) = match kind {
+        "nginx.apply_site" => ("VEEHOST_NGINX_SITES_DIR", "/etc/nginx/veehost", &["-t"]),
+        "php_fpm.apply_pool" => ("VEEHOST_PHP_FPM_DIR", "/etc/php", &["-t"]),
+        _ => return failed(format!("Unsupported config job kind: {kind}")),
+    };
+
+    let base = std::env::var(env_key).unwrap_or_else(|_| default_base.to_owned());
+    let target = Path::new(&parsed.path);
+    if !target.starts_with(&base) {
+        return failed("The config path is outside the allowed directory.".to_owned());
+    }
+
+    if let Some(parent) = target.parent()
+        && let Err(error) = fs::create_dir_all(parent)
+    {
+        return failed(format!("Could not create the config directory: {error}"));
+    }
+
+    let previous = fs::read(target).ok();
+    if let Err(error) = fs::write(target, &parsed.config) {
+        return failed(format!("Could not write the config file: {error}"));
+    }
+
+    let binary = if kind == "nginx.apply_site" { "nginx" } else { "php-fpm" };
+    let check = Command::new(binary).args(check_args).output();
+    let ok = matches!(&check, Ok(output) if output.status.success());
+
+    if !ok {
+        match previous {
+            Some(content) => {
+                let _ = fs::write(target, content);
+            }
+            None => {
+                let _ = fs::remove_file(target);
+            }
+        }
+        let detail = match check {
+            Ok(output) => String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+            Err(error) => error.to_string(),
+        };
+        return failed(format!("Config validation failed: {detail}"));
+    }
+
+    if kind == "nginx.apply_site" {
+        let _ = Command::new("nginx").args(["-s", "reload"]).output();
+    }
+
+    (
+        "completed",
+        Some(json!({ "path": parsed.path, "checksum": sha256_hex(&parsed.config) }).to_string()),
+        None,
+        vec![JobLogEntry {
+            level: "info".to_owned(),
+            message: format!("{kind} applied to {}", parsed.path),
+        }],
+    )
+}
+
+fn execute(kind: &str, payload: &str) -> (&'static str, Option<String>, Option<String>, Vec<JobLogEntry>) {
     if !is_supported_job_kind(kind) {
         let error = format!("Unsupported job kind: {kind}");
 
@@ -376,6 +476,7 @@ fn execute(kind: &str, _payload: &str) -> (&'static str, Option<String>, Option<
                 message: "noop.ping completed".to_owned(),
             }],
         ),
+        "nginx.apply_site" | "php_fpm.apply_pool" => apply_config(kind, payload),
         other => (
             "failed",
             None,

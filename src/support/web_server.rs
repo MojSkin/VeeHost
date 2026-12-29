@@ -1,0 +1,179 @@
+use veehost_protocol::sha256_hex;
+
+use crate::models::{Domain, Website};
+
+pub const SITE_TYPES: &[&str] = &["static", "php", "laravel", "static-build", "process-app", "docker-app"];
+
+/// The runtime kind a website type needs. `static` and `static-build` use `none` explicitly.
+pub fn runtime_kind_for(website_type: &str) -> Option<&'static str> {
+    match website_type {
+        "static" | "static-build" => Some("none"),
+        "php" | "laravel" => Some("php-fpm"),
+        "process-app" => Some("node"),
+        "docker-app" => Some("docker"),
+        _ => None,
+    }
+}
+
+pub fn slugify(input: &str) -> String {
+    let mut slug = String::with_capacity(input.len());
+    let mut last_dash = false;
+
+    for character in input.trim().chars() {
+        if character.is_ascii_alphanumeric() {
+            slug.push(character.to_ascii_lowercase());
+            last_dash = false;
+        } else if !last_dash && !slug.is_empty() {
+            slug.push('-');
+            last_dash = true;
+        }
+    }
+
+    while slug.ends_with('-') {
+        slug.pop();
+    }
+
+    if slug.is_empty() { "site".to_owned() } else { slug }
+}
+
+pub fn valid_slug(slug: &str) -> bool {
+    !slug.is_empty()
+        && slug.len() <= 100
+        && slug
+            .chars()
+            .all(|character| character.is_ascii_lowercase() || character.is_ascii_digit() || character == '-')
+        && !slug.starts_with('-')
+        && !slug.ends_with('-')
+}
+
+pub fn valid_document_root(root: &str) -> bool {
+    let root = root.trim();
+
+    if root.is_empty() || root.len() > 255 || root.starts_with('/') || root.contains('\\') {
+        return false;
+    }
+
+    root.split('/').all(|segment| {
+        !segment.is_empty()
+            && segment != "."
+            && segment != ".."
+            && !segment.starts_with('.')
+            && segment
+                .chars()
+                .all(|character| character.is_ascii_alphanumeric() || character == '-' || character == '_')
+    })
+}
+
+pub fn valid_domain(domain: &str) -> bool {
+    let domain = domain.trim();
+
+    if domain.is_empty() || domain.len() > 253 || !domain.contains('.') {
+        return false;
+    }
+
+    domain.split('.').all(|label| {
+        !label.is_empty()
+            && label.len() <= 63
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label
+                .chars()
+                .all(|character| character.is_ascii_lowercase() || character.is_ascii_digit() || character == '-')
+    })
+}
+
+pub fn valid_port(port: i32) -> bool {
+    (1..=65535).contains(&port)
+}
+
+pub fn site_root(website: &Website) -> String {
+    format!(
+        "/var/www/veehost/{}/{}/{}",
+        website.tenant_id,
+        website.slug,
+        website.document_root.trim_matches('/')
+    )
+}
+
+pub fn nginx_config_path(website: &Website) -> String {
+    format!("/etc/nginx/veehost/{}.conf", website.slug)
+}
+
+pub fn php_fpm_pool_path(website: &Website) -> String {
+    let version = website.php_version.as_deref().unwrap_or("8.3");
+    format!("/etc/php/{version}/fpm/pool.d/veehost-{}.conf", website.slug)
+}
+
+pub fn web_user(website: &Website) -> String {
+    format!("veehost_{}_{}", website.tenant_id, website.slug.replace('-', "_"))
+}
+
+fn server_names(website: &Website, domains: &[Domain]) -> String {
+    let mut names: Vec<String> = domains
+        .iter()
+        .filter(|domain| domain.status == "active")
+        .map(|domain| domain.name.clone())
+        .collect();
+
+    if names.is_empty()
+        && let Some(primary) = website.primary_domain.clone()
+    {
+        names.push(primary);
+    }
+
+    if names.is_empty() {
+        "_".to_owned()
+    } else {
+        names.join(" ")
+    }
+}
+
+/// Render the Nginx site config. All values come from validated fields.
+pub fn render_nginx(website: &Website, domains: &[Domain]) -> String {
+    let root = site_root(website);
+    let names = server_names(website, domains);
+    let headers = "# Managed by VeeHost. Do not edit by hand.\n";
+
+    match website.website_type.as_str() {
+        "php" | "laravel" => {
+            let version = website.php_version.as_deref().unwrap_or("8.3");
+            format!(
+                "{headers}server {{\n    listen 80;\n    server_name {names};\n    root {root};\n    index index.php index.html index.htm;\n\n    location ~ /\\.(?!well-known) {{\n        deny all;\n    }}\n\n    location / {{\n        try_files $uri $uri/ /index.php?$query_string;\n    }}\n\n    location ~ \\.php$ {{\n        include fastcgi_params;\n        fastcgi_pass unix:/run/php/php{version}-fpm-{slug}.sock;\n        fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;\n    }}\n}}\n",
+                slug = website.slug
+            )
+        }
+        "process-app" | "docker-app" => {
+            let port = website.upstream_port.unwrap_or(8000);
+            format!(
+                "{headers}server {{\n    listen 80;\n    server_name {names};\n\n    location ~ /\\.(?!well-known) {{\n        deny all;\n    }}\n\n    location / {{\n        proxy_pass http://127.0.0.1:{port};\n        proxy_http_version 1.1;\n        proxy_set_header Host $host;\n        proxy_set_header X-Real-IP $remote_addr;\n        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n        proxy_set_header X-Forwarded-Proto $scheme;\n    }}\n}}\n"
+            )
+        }
+        "static-build" => format!(
+            "{headers}server {{\n    listen 80;\n    server_name {names};\n    root {root};\n    index index.html;\n\n    location ~ /\\.(?!well-known) {{\n        deny all;\n    }}\n\n    location / {{\n        try_files $uri $uri/ /index.html;\n    }}\n}}\n"
+        ),
+        _ => format!(
+            "{headers}server {{\n    listen 80;\n    server_name {names};\n    root {root};\n    index index.html index.htm;\n\n    location ~ /\\.(?!well-known) {{\n        deny all;\n    }}\n\n    location / {{\n        try_files $uri $uri/ =404;\n    }}\n}}\n"
+        ),
+    }
+}
+
+/// Render a dedicated PHP-FPM pool for PHP and Laravel sites. Static sites get no pool.
+pub fn render_php_fpm(website: &Website) -> Option<String> {
+    if !matches!(website.website_type.as_str(), "php" | "laravel") {
+        return None;
+    }
+
+    let version = website.php_version.as_deref().unwrap_or("8.3");
+    let user = web_user(website);
+    let socket = format!("/run/php/php{version}-fpm-{}.sock", website.slug);
+
+    Some(format!(
+        "; Managed by VeeHost. Do not edit by hand.\n[veehost-{slug}]\nuser = {user}\ngroup = {user}\nlisten = {socket}\nlisten.owner = www-data\nlisten.group = www-data\nlisten.mode = 0660\npm = dynamic\npm.max_children = 10\npm.start_servers = 2\npm.min_spare_servers = 1\npm.max_spare_servers = 3\nchdir = {root}\n",
+        slug = website.slug,
+        root = site_root(website),
+    ))
+}
+
+pub fn checksum(config: &str) -> String {
+    sha256_hex(config)
+}

@@ -3,8 +3,8 @@ use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    admin, admin_users, audit_logs, auth, dashboard, locale, nodes, passwords, security, translations, two_factor,
-    welcome,
+    admin, admin_users, audit_logs, auth, dashboard, domains, locale, nodes, passwords, security, translations,
+    two_factor, websites, welcome,
 };
 
 pub fn routes(route: &mut Router) {
@@ -36,6 +36,14 @@ pub fn routes(route: &mut Router) {
     route.middleware(Authenticate).group(|route| {
         route.get("/dashboard", dashboard::show);
         route.post("/logout", auth::logout);
+
+        route.get("/websites", websites::index);
+        route.post("/websites", websites::store);
+        route.post("/websites/{website}/update", websites::update);
+        route.post("/websites/{website}/delete", websites::destroy);
+        route.post("/websites/{website}/sync", websites::sync);
+        route.post("/websites/{website}/domains", domains::store);
+        route.post("/domains/{domain}/delete", domains::destroy);
 
         route.get("/admin", admin::dashboard);
         route.get("/admin/users", admin_users::index);
