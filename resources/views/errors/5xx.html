@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ status }}</title>
+  <style>
+    body { margin:0; background:#101b20; color:#eff6f2; font-family: Tahoma, sans-serif; display:flex; align-items:center; justify-content:center; min-height:100vh; }
+    main { text-align:center; }
+    .code { font-size:72px; font-weight:700; color:#5ed6c0; }
+    .msg { margin-top:12px; color:#9eb1ad; }
+    a { display:inline-block; margin-top:24px; background:#5ed6c0; color:#102522; padding:10px 18px; border-radius:8px; text-decoration:none; font-weight:700; }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="code">{{ status }}</div>
+    <div class="msg">{{ message }}</div>
+    <a href="/">بازگشت به خانه</a>
+  </main>
+</body>
+</html>

@@ -8,12 +8,22 @@ defineProps<{
 </script>
 
 <template>
-    <div class="flex min-h-screen items-center justify-center bg-white px-6 text-[#1b1b18]">
-        <main class="flex items-center gap-4 text-[#706f6c]">
-            <span class="border-r border-[#1b1b18]/10 pr-4 text-lg font-medium text-[#1b1b18]">
-                {{ error.status }}
-            </span>
-            <p class="text-sm">{{ error.message }}</p>
+    <div class="flex min-h-screen items-center justify-center bg-[#101b20] px-6 text-[#eff6f2]">
+        <main class="text-center">
+            <p class="text-7xl font-bold text-[#5ed6c0]">{{ error.status }}</p>
+            <p class="mt-4 text-lg text-[#9eb1ad]">{{ error.message }}</p>
+            <a
+                href="/"
+                class="mt-8 inline-flex items-center justify-center rounded-lg bg-[#5ed6c0] px-5 py-2.5 text-sm font-bold text-[#102522]"
+            >
+                بازگشت به خانه
+            </a>
         </main>
     </div>
 </template>
+
+<style>
+body {
+    font-family: Shabnam, Tahoma, sans-serif;
+}
+</style>
