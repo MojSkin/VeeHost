@@ -1,4 +1,9 @@
 mod audit_log;
+mod database;
+mod database_backup;
+mod database_connection;
+mod database_permission;
+mod database_user;
 mod domain;
 mod node;
 mod node_credential;
@@ -27,6 +32,11 @@ mod website_runtime_setting;
 mod website_web_server_config;
 
 pub use audit_log::AuditLog;
+pub use database::Database;
+pub use database_backup::DatabaseBackup;
+pub use database_connection::DatabaseConnection;
+pub use database_permission::DatabasePermission;
+pub use database_user::DatabaseUser;
 pub use domain::{Domain, DomainFactory, DomainPolicy};
 pub use node::Node;
 pub use node_credential::NodeCredential;
