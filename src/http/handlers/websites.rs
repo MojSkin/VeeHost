@@ -134,7 +134,7 @@ pub async fn index(user: Authenticated<User>) -> laravel::Result<Page> {
 pub struct SaveWebsite {
     #[validate(required, max_length(255))]
     name: String,
-    #[validate(required, one_of(["static", "php", "laravel", "static-build", "process-app", "docker-app"]))]
+    #[validate(required, one_of(["static", "php", "laravel", "wordpress", "static-build", "process-app", "docker-app"]))]
     website_type: String,
     #[validate(required, max_length(255))]
     document_root: String,
@@ -147,7 +147,7 @@ pub struct SaveWebsite {
 }
 
 fn normalized_php_version(form: &SaveWebsite) -> Option<String> {
-    if !matches!(form.website_type.as_str(), "php" | "laravel") {
+    if !matches!(form.website_type.as_str(), "php" | "laravel" | "wordpress") {
         return None;
     }
 

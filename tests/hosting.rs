@@ -348,6 +348,52 @@ async fn unsafe_document_roots_and_domains_are_rejected(app: Application) -> lar
 }
 
 #[laravel::test]
+async fn wordpress_websites_use_php_fpm_and_wordpress_nginx_rules(app: Application) -> laravel::Result<()> {
+    let user = customer().await?;
+
+    app.post("/websites")
+        .acting_as(&user)
+        .form([
+            ("name", "My Blog"),
+            ("website_type", "wordpress"),
+            ("document_root", "."),
+            ("php_version", "8.3"),
+        ])
+        .await
+        .assert_redirect_to("/websites");
+
+    let site = Website::query()
+        .filter(Website::slug.eq("my-blog"))
+        .first_or_fail()
+        .await?;
+
+    assert_eq!(site.website_type, "wordpress");
+    assert_eq!(site.document_root, ".");
+
+    let runtime = RuntimeProfile::query()
+        .filter(RuntimeProfile::id.eq(site.runtime_profile_id.unwrap()))
+        .first_or_fail()
+        .await?;
+    assert_eq!(runtime.kind, "php-fpm");
+
+    let nginx = WebsiteWebServerConfig::query()
+        .filter(WebsiteWebServerConfig::website_id.eq(site.id) & WebsiteWebServerConfig::engine.eq("nginx"))
+        .first_or_fail()
+        .await?;
+    assert!(nginx.config.contains("try_files $uri $uri/ /index.php?$args;"));
+    assert!(nginx.config.contains("location = /wp-config.php"));
+    assert!(nginx.config.contains("deny all;"));
+
+    let pool = WebsiteWebServerConfig::query()
+        .filter(WebsiteWebServerConfig::website_id.eq(site.id) & WebsiteWebServerConfig::engine.eq("php-fpm"))
+        .first_or_fail()
+        .await?;
+    assert_eq!(pool.engine, "php-fpm");
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn project_root_document_roots_and_missing_runtime_profiles_work(app: Application) -> laravel::Result<()> {
     let user = customer().await?;
 
