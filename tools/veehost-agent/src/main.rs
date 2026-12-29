@@ -1446,6 +1446,95 @@ fn run_cron_apply(payload: &str) -> (&'static str, Option<String>, Option<String
     apply_cron_with(payload, Path::new(&root))
 }
 
+#[derive(Deserialize)]
+struct CronRunPayload {
+    website_id: u64,
+    cron_job_id: u64,
+    #[serde(default)]
+    user: Option<String>,
+    command: String,
+}
+
+fn run_cron_with<F>(
+    payload: &str,
+    runner: F,
+) -> (&'static str, Option<String>, Option<String>, Vec<JobLogEntry>)
+where
+    F: FnOnce(&str, &str) -> Result<(bool, String, String), String>,
+{
+    let parsed: CronRunPayload = match serde_json::from_str(payload) {
+        Ok(value) => value,
+        Err(_) => return failed("The cron run payload is not valid.".to_owned()),
+    };
+    if parsed.website_id == 0 || parsed.cron_job_id == 0 {
+        return failed("The cron job identifiers are not valid.".to_owned());
+    }
+
+    let user = parsed.user.as_deref().unwrap_or("www-data");
+    if !valid_cron_user(user) {
+        return failed("The cron user is not valid.".to_owned());
+    }
+    if !valid_cron_command(&parsed.command) {
+        return failed("The cron command is not valid.".to_owned());
+    }
+
+    let command = parsed.command.trim();
+    match runner(user, command) {
+        Ok((true, stdout, _stderr)) => {
+            let detail: String = stdout.trim().chars().take(2048).collect();
+            (
+                "completed",
+                Some(
+                    json!({
+                        "website_id": parsed.website_id,
+                        "cron_job_id": parsed.cron_job_id,
+                        "command": command,
+                        "detail": detail,
+                    })
+                    .to_string(),
+                ),
+                None,
+                vec![JobLogEntry {
+                    level: "info".to_owned(),
+                    message: format!("cron.run completed for cron job {}", parsed.cron_job_id),
+                }],
+            )
+        }
+        Ok((false, _stdout, stderr)) => {
+            let detail: String = stderr.trim().chars().take(2048).collect();
+            failed(format!("The cron command failed: {detail}"))
+        }
+        Err(error) => failed(format!("Could not run the cron command: {error}")),
+    }
+}
+
+#[cfg(unix)]
+fn execute_cron_command(user: &str, command: &str) -> Result<(bool, String, String), String> {
+    let sudo = std::env::var("VEEHOST_SUDO_BIN")
+        .ok()
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "sudo".to_owned());
+    let output = Command::new(sudo)
+        .args(["-n", "-u", user, "sh", "-c", command])
+        .output()
+        .map_err(|error| error.to_string())?;
+    Ok((
+        output.status.success(),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    ))
+}
+
+#[cfg(not(unix))]
+fn execute_cron_command(_user: &str, _command: &str) -> Result<(bool, String, String), String> {
+    Err("Cron commands are only supported on Unix nodes.".to_owned())
+}
+
+fn run_cron_job(payload: &str) -> (&'static str, Option<String>, Option<String>, Vec<JobLogEntry>) {
+    run_cron_with(payload, execute_cron_command)
+}
+
 fn execute(kind: &str, payload: &str) -> (&'static str, Option<String>, Option<String>, Vec<JobLogEntry>) {
     if !is_supported_job_kind(kind) {
         let error = format!("Unsupported job kind: {kind}");
@@ -1484,6 +1573,7 @@ fn execute(kind: &str, payload: &str) -> (&'static str, Option<String>, Option<S
         "database_sqlite.create" => run_sqlite_create(payload),
         "monitoring.health" => run_monitoring_job(payload),
         "cron.apply" => run_cron_apply(payload),
+        "cron.run" => run_cron_job(payload),
         "process.create" | "process.start" | "process.stop" | "process.restart" | "process.logs" => (
             "completed",
             Some(json!({ "kind": kind }).to_string()),
@@ -1668,6 +1758,65 @@ mod tests {
         assert!(error.expect("error").contains("command"));
 
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn cron_run_validates_payload_runs_command_and_reports_failures() {
+        let payload = json!({
+            "website_id": 42,
+            "cron_job_id": 7,
+            "user": "www-data",
+            "command": "php artisan schedule:run"
+        })
+        .to_string();
+        let (status, output, error, logs) = run_cron_with(&payload, |user, command| {
+            assert_eq!(user, "www-data");
+            assert_eq!(command, "php artisan schedule:run");
+            Ok((true, "ok\n".to_owned(), String::new()))
+        });
+        assert_eq!(status, "completed");
+        let output = output.expect("output");
+        assert!(output.contains("\"cron_job_id\":7"));
+        assert!(output.contains("ok"));
+        assert!(error.is_none());
+        assert_eq!(logs.len(), 1);
+
+        let (status, _, error, _) = run_cron_with(&payload, |_, _| {
+            Ok((false, String::new(), "permission denied".to_owned()))
+        });
+        assert_eq!(status, "failed");
+        assert!(error.expect("error").contains("permission denied"));
+
+        let bad_user = json!({
+            "website_id": 42,
+            "cron_job_id": 7,
+            "user": "root;rm",
+            "command": "echo hi"
+        })
+        .to_string();
+        let (status, _, error, _) = run_cron_with(&bad_user, |_, _| Ok((true, String::new(), String::new())));
+        assert_eq!(status, "failed");
+        assert!(error.expect("error").contains("user"));
+
+        let bad_command = json!({
+            "website_id": 42,
+            "cron_job_id": 7,
+            "command": "echo hi\nrm -rf /"
+        })
+        .to_string();
+        let (status, _, error, _) = run_cron_with(&bad_command, |_, _| Ok((true, String::new(), String::new())));
+        assert_eq!(status, "failed");
+        assert!(error.expect("error").contains("command"));
+
+        let no_job = json!({
+            "website_id": 42,
+            "cron_job_id": 0,
+            "command": "echo hi"
+        })
+        .to_string();
+        let (status, _, error, _) = run_cron_with(&no_job, |_, _| Ok((true, String::new(), String::new())));
+        assert_eq!(status, "failed");
+        assert!(error.expect("error").contains("identifiers"));
     }
 
     #[test]

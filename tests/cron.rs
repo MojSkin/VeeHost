@@ -1,6 +1,8 @@
 use app::models::{CronJob, Node, NodeJob, Role, Tenant, User, Website};
+use app::support::cron as cron_support;
 use app::support::permissions as catalog;
 use laravel::model::create;
+use laravel::time::Timestamp;
 use laravel::testing::prelude::*;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -217,5 +219,83 @@ async fn other_users_cannot_manage_website_cron_jobs(app: Application) -> larave
         .assert_forbidden();
 
     assert_eq!(CronJob::query().filter(CronJob::website_id.eq(website.id)).count().await?, 1);
+    Ok(())
+}
+
+#[laravel::test]
+async fn due_cron_jobs_are_queued_once_and_results_update_last_run_fields(app: Application) -> laravel::Result<()> {
+    let _ = &app;
+    let user = admin().await?;
+    let website = site(&user).await?;
+    let node_id = website.node_id.expect("node");
+
+    let due = create!(CronJob {
+        website_id: website.id,
+        schedule: "* * * * *",
+        command: "echo due",
+        enabled: true,
+        last_run_at: None,
+        last_status: None,
+    })
+    .await?;
+    let disabled = create!(CronJob {
+        website_id: website.id,
+        schedule: "* * * * *",
+        command: "echo disabled",
+        enabled: false,
+        last_run_at: None,
+        last_status: None,
+    })
+    .await?;
+
+    let now: Timestamp = laravel::now().into();
+    assert_eq!(cron_support::queue_due_jobs(now).await?, 1);
+
+    let jobs = NodeJob::query()
+        .filter(NodeJob::node_id.eq(node_id) & NodeJob::kind.eq("cron.run"))
+        .get()
+        .await?;
+    assert_eq!(jobs.len(), 1);
+    let payload = jobs[0].payload.clone().expect("payload");
+    let decoded = last_cron_job(&payload);
+    assert_eq!(decoded["cron_job_id"].as_u64(), Some(due.id));
+    assert_eq!(decoded["website_id"].as_u64(), Some(website.id));
+    assert_eq!(decoded["slug"].as_str(), Some(website.slug.as_str()));
+    assert_eq!(decoded["user"].as_str(), Some("www-data"));
+    assert_eq!(decoded["command"].as_str(), Some("echo due"));
+    assert_ne!(decoded["cron_job_id"].as_u64(), Some(disabled.id));
+
+    // A pending run for the same cron job blocks a duplicate for this minute.
+    assert_eq!(cron_support::queue_due_jobs(now).await?, 0);
+
+    // A retry leaves the execution fields unchanged.
+    cron_support::apply_job_result("cron.run", Some(&payload), false, true).await?;
+    let retried = CronJob::query().filter(CronJob::id.eq(due.id)).first_or_fail().await?;
+    assert!(retried.last_run_at.is_none());
+    assert!(retried.last_status.is_none());
+
+    // A completed job records the run time and completed status.
+    cron_support::apply_job_result("cron.run", Some(&payload), true, false).await?;
+    let completed = CronJob::query().filter(CronJob::id.eq(due.id)).first_or_fail().await?;
+    assert!(completed.last_run_at.is_some());
+    assert_eq!(completed.last_status.as_deref(), Some("completed"));
+
+    // A final failure records the run time and failed status.
+    let failing = create!(CronJob {
+        website_id: website.id,
+        schedule: "* * * * *",
+        command: "echo fail",
+        enabled: true,
+        last_run_at: None,
+        last_status: None,
+    })
+    .await?;
+    assert_eq!(cron_support::queue_due_jobs(now).await?, 1);
+    let failing_payload = serde_json::json!({"cron_job_id": failing.id}).to_string();
+    cron_support::apply_job_result("cron.run", Some(&failing_payload), false, false).await?;
+    let failed = CronJob::query().filter(CronJob::id.eq(failing.id)).first_or_fail().await?;
+    assert!(failed.last_run_at.is_some());
+    assert_eq!(failed.last_status.as_deref(), Some("failed"));
+
     Ok(())
 }
