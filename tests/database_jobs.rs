@@ -233,6 +233,34 @@ async fn database_and_user_jobs_mark_records_active_when_completed(app: Applicat
         .await?;
     assert_eq!(database_user.status, "active");
 
+    app.post(format!("/database-users/{}/rotate-password", database_user.id))
+        .acting_as(&user)
+        .form([("password", "N3w-secret!pass")])
+        .await
+        .assert_redirect_to("/databases")
+        .assert_session_has("status", "Password rotation for database user app_user was queued.");
+    let rotating = DatabaseUser::query()
+        .filter(DatabaseUser::id.eq(database_user.id))
+        .first_or_fail()
+        .await?;
+    assert_eq!(rotating.status, "pending");
+    let encrypted = rotating.password_encrypted.clone().expect("encrypted password");
+    assert_eq!(laravel::crypt::decrypt_string(&encrypted)?, "N3w-secret!pass");
+    let rotation_job = NodeJob::query()
+        .filter(NodeJob::node_id.eq(node.id) & NodeJob::kind.eq("database_user.rotate_password"))
+        .first_or_fail()
+        .await?;
+    let payload: Value = serde_json::from_str(rotation_job.payload.as_deref().unwrap_or("{}"))?;
+    assert_eq!(payload["database_user_id"].as_u64(), Some(database_user.id));
+    assert_eq!(payload["username"].as_str(), Some("app_user"));
+    assert_eq!(payload["password"].as_str(), Some("N3w-secret!pass"));
+    claim_and_complete(&app, &agent, rotation_job.id, "completed", None).await?;
+    let rotated = DatabaseUser::query()
+        .filter(DatabaseUser::id.eq(database_user.id))
+        .first_or_fail()
+        .await?;
+    assert_eq!(rotated.status, "active");
+
     let database_user_id = database_user.id.to_string();
     app.post(format!("/databases/{}/grants", database.id))
         .acting_as(&user)
@@ -383,6 +411,33 @@ async fn database_and_user_jobs_retry_then_mark_records_failed(app: Application)
         .first_or_fail()
         .await?;
     assert_eq!(failed_job.status, "failed");
+    let failed_user = DatabaseUser::query()
+        .filter(DatabaseUser::id.eq(database_user.id))
+        .first_or_fail()
+        .await?;
+    assert_eq!(failed_user.status, "failed");
+
+    app.post(format!("/database-users/{}/rotate-password", database_user.id))
+        .acting_as(&user)
+        .form([("password", "N3w-failing-pass")])
+        .await
+        .assert_redirect_to("/databases");
+    let rotating = DatabaseUser::query()
+        .filter(DatabaseUser::id.eq(database_user.id))
+        .first_or_fail()
+        .await?;
+    assert_eq!(rotating.status, "pending");
+    let mut rotation_job = NodeJob::query()
+        .filter(NodeJob::node_id.eq(node.id) & NodeJob::kind.eq("database_user.rotate_password"))
+        .first_or_fail()
+        .await?;
+    update!(rotation_job { max_attempts: 1 }).await?;
+    claim_and_complete(&app, &agent, rotation_job.id, "failed", Some("rotation failed")).await?;
+    let failed_rotation = NodeJob::query()
+        .filter(NodeJob::id.eq(rotation_job.id))
+        .first_or_fail()
+        .await?;
+    assert_eq!(failed_rotation.status, "failed");
     let failed_user = DatabaseUser::query()
         .filter(DatabaseUser::id.eq(database_user.id))
         .first_or_fail()

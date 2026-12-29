@@ -34,7 +34,7 @@ This file records the security controls that are implemented in VeeHost today an
 - Agent and control-plane protocol versions are checked (`426` on mismatch).
 - Credential rotation and revocation: `veehost:rotate-node-token <node>` and `veehost:revoke-node-credentials <node>` revoke active credentials immediately.
 - Agent key files are written with mode `0600` on Unix.
-- SSL job payloads never carry keys or passwords. Database user creation sends the password to the database tool on standard input; secrets never appear in job arguments, logs, output or audit descriptions. Agent tokens are printed once on the console and hashed at rest.
+- SSL job payloads never carry keys or passwords. Database user creation and password rotation send the password to the database tool on standard input; secrets never appear in job arguments, logs, output or audit descriptions. Agent tokens are printed once on the console and hashed at rest.
 
 ### Secrets and audit
 

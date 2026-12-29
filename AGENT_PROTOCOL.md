@@ -102,13 +102,14 @@ Current kinds:
 | `database.delete` | validates `engine` and `name`, then drops the database when it exists |
 | `database_user.create` | validates `engine`, `username`, optional `host` and optional `password`, then creates the role or MySQL user |
 | `database_user.delete` | validates `engine`, `username` and optional `host`, then drops the role or MySQL user when it exists |
+| `database_user.rotate_password` | validates `engine`, `username`, optional `host` and required `password`, then runs `ALTER ROLE ... WITH PASSWORD` or `ALTER USER ... IDENTIFIED BY` |
 | `database_grant.add` | validates `engine`, `database`, `username`, optional `host` and `privilege` (`all`, `read` or `write`), then grants access |
 | `database_grant.revoke` | validates the same fields as `database_grant.add`, then revokes the grant |
 | `database_sqlite.create` | validates `path`, creates the `.sqlite` file and parent directories under `VEEHOST_SQLITE_ROOT`, and keeps an existing file unchanged |
 
 The SSL jobs use `VEEHOST_CERTBOT_BIN` when set, or `certbot` by default. The payload never carries keys or passwords. Job logs record only the domain and kind.
 
-The PostgreSQL and MySQL jobs use `VEEHOST_PSQL_BIN` (default `psql`) and `VEEHOST_MYSQL_BIN` (default `mysql`). SQL is sent to the database tool on standard input, never as command arguments. Payload fields: `engine` (`postgresql` or `mysql`), `name` (or `database`), `username`, `host`, `privilege` and `charset`. A `database_user.create` payload can carry `password` so the agent can create the matching role; the password is not written to job output or logs. `database_sqlite.create` accepts `path` and uses `VEEHOST_SQLITE_ROOT` (default `/home/veehost/tenants`) as its allowed root.
+The PostgreSQL and MySQL jobs use `VEEHOST_PSQL_BIN` (default `psql`) and `VEEHOST_MYSQL_BIN` (default `mysql`). SQL is sent to the database tool on standard input, never as command arguments. Payload fields: `engine` (`postgresql` or `mysql`), `name` (or `database`), `username`, `host`, `privilege` and `charset`. A `database_user.create` payload can carry `password` so the agent can create the matching role, and `database_user.rotate_password` requires it so the agent can change the password; the password is not written to job output or logs. `database_sqlite.create` accepts `path` and uses `VEEHOST_SQLITE_ROOT` (default `/home/veehost/tenants`) as its allowed root.
 
 ### Claim
 
@@ -129,7 +130,7 @@ The PostgreSQL and MySQL jobs use `VEEHOST_PSQL_BIN` (default `psql`) and `VEEHO
 - `failed` stores `error`. If `attempts < max_attempts`, the job returns to `pending` (response `will_retry: true`). After the last allowed attempt it becomes `failed` with `completed_at`.
 - Every report appends the submitted log entries and a final result entry to `node_job_logs`.
 - When an `ssl.issue` or `ssl.renew` job finishes, the control plane updates the certificate and the related `ssl_deployments` or `ssl_renewals` row. A completed job marks the certificate `issued` with a 90-day expiry. A final failure marks the certificate `failed`. A retry keeps the certificate `pending`.
-- When a `database.create`, `database_sqlite.create` or `database_user.create` job finishes, the control plane updates the `databases.status` or `database_users.status` row. A completed job marks it `active`, a final failure marks it `failed`, and a retry keeps it `pending`.
+- When a `database.create`, `database_sqlite.create`, `database_user.create` or `database_user.rotate_password` job finishes, the control plane updates the `databases.status` or `database_users.status` row. A completed job marks it `active`, a final failure marks it `failed`, and a retry keeps it `pending`.
 
 ## Transport and mutual TLS
 

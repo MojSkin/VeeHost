@@ -28,6 +28,7 @@ pub const JOB_KINDS: &[&str] = &[
     "database.delete",
     "database_user.create",
     "database_user.delete",
+    "database_user.rotate_password",
     "database_grant.add",
     "database_grant.revoke",
     "database_sqlite.create",
@@ -331,6 +332,7 @@ mod tests {
         assert!(is_supported_job_kind("database.delete"));
         assert!(is_supported_job_kind("database_user.create"));
         assert!(is_supported_job_kind("database_user.delete"));
+        assert!(is_supported_job_kind("database_user.rotate_password"));
         assert!(is_supported_job_kind("database_grant.add"));
         assert!(is_supported_job_kind("database_grant.revoke"));
         assert!(is_supported_job_kind("database_sqlite.create"));
