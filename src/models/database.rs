@@ -9,6 +9,7 @@ pub struct Database {
     pub name: String,
     pub engine: String,
     pub charset: Option<String>,
+    pub path: Option<String>,
     pub status: String,
     pub size_bytes: Option<i64>,
     pub created_at: Timestamp,

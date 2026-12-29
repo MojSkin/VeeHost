@@ -3,6 +3,7 @@ pub mod admin_users;
 pub mod audit_logs;
 pub mod auth;
 pub mod dashboard;
+pub mod databases;
 pub mod domains;
 pub mod locale;
 pub mod node_api;
