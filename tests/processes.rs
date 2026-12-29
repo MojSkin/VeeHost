@@ -2,6 +2,7 @@ use app::models::{Node, NodeJob, Role, Tenant, User, Website};
 use app::support::permissions as catalog;
 use laravel::model::create;
 use laravel::testing::prelude::*;
+use serde_json::json;
 
 async fn admin() -> laravel::Result<User> {
     let admin = User::factory().create().await?;
@@ -40,6 +41,33 @@ async fn site_with_node(user: &User) -> laravel::Result<Website> {
         upstream_port: Some(3000),
     })
     .await
+}
+
+#[laravel::test]
+async fn process_job_results_update_website_status(app: Application) -> laravel::Result<()> {
+    let user = admin().await?;
+    let website = site_with_node(&user).await?;
+    let payload = json!({ "website_id": website.id }).to_string();
+
+    app::support::databases::apply_job_result("process.start", Some(&payload), true, false).await?;
+    assert_eq!(Website::query().filter(Website::id.eq(website.id)).first_or_fail().await?.status, "running");
+
+    app::support::databases::apply_job_result("process.stop", Some(&payload), true, false).await?;
+    assert_eq!(Website::query().filter(Website::id.eq(website.id)).first_or_fail().await?.status, "stopped");
+
+    app::support::databases::apply_job_result("process.restart", Some(&payload), true, false).await?;
+    assert_eq!(Website::query().filter(Website::id.eq(website.id)).first_or_fail().await?.status, "running");
+
+    app::support::databases::apply_job_result("process.start", Some(&payload), false, false).await?;
+    assert_eq!(Website::query().filter(Website::id.eq(website.id)).first_or_fail().await?.status, "failed");
+
+    app::support::databases::apply_job_result("process.stop", Some(&payload), false, false).await?;
+    assert_eq!(Website::query().filter(Website::id.eq(website.id)).first_or_fail().await?.status, "failed");
+
+    app::support::databases::apply_job_result("process.restart", Some(&payload), false, true).await?;
+    assert_eq!(Website::query().filter(Website::id.eq(website.id)).first_or_fail().await?.status, "pending");
+
+    Ok(())
 }
 
 #[laravel::test]
