@@ -4,6 +4,7 @@ pub mod admin_users;
 pub mod admin_tenants;
 pub mod audit_logs;
 pub mod auth;
+pub mod cron;
 pub mod dashboard;
 pub mod databases;
 pub mod deployments;

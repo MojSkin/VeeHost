@@ -1328,6 +1328,124 @@ fn run_monitoring_job(payload: &str) -> (&'static str, Option<String>, Option<St
     )
 }
 
+#[derive(Deserialize)]
+struct CronEntry {
+    schedule: String,
+    command: String,
+}
+
+#[derive(Deserialize)]
+struct CronApplyPayload {
+    website_id: u64,
+    #[serde(default)]
+    user: Option<String>,
+    #[serde(default)]
+    entries: Vec<CronEntry>,
+}
+
+fn valid_cron_schedule(schedule: &str) -> bool {
+    let fields: Vec<&str> = schedule.split_whitespace().collect();
+    fields.len() == 5
+        && fields.iter().all(|field| {
+            !field.is_empty()
+                && field.len() <= 20
+                && field
+                    .chars()
+                    .all(|character| character.is_ascii_alphanumeric() || matches!(character, '*' | '/' | ',' | '-' | '?'))
+        })
+}
+
+fn valid_cron_command(command: &str) -> bool {
+    let trimmed = command.trim();
+    !trimmed.is_empty()
+        && trimmed.len() <= 500
+        && !trimmed.chars().any(|character| character.is_control() || character == '\0')
+}
+
+fn valid_cron_user(user: &str) -> bool {
+    !user.is_empty()
+        && user.len() <= 32
+        && user
+            .chars()
+            .all(|character| character.is_ascii_lowercase() || character.is_ascii_digit() || character == '_' || character == '-')
+}
+
+/// Write or remove the managed cron file for one website.
+fn apply_cron_with(
+    payload: &str,
+    root: &Path,
+) -> (&'static str, Option<String>, Option<String>, Vec<JobLogEntry>) {
+    let parsed: CronApplyPayload = match serde_json::from_str(payload) {
+        Ok(value) => value,
+        Err(_) => return failed("The cron job payload is not valid.".to_owned()),
+    };
+    if parsed.website_id == 0 {
+        return failed("The website id is not valid.".to_owned());
+    }
+    if parsed.entries.len() > 100 {
+        return failed("Too many cron entries.".to_owned());
+    }
+
+    let user = parsed.user.as_deref().unwrap_or("www-data");
+    if !valid_cron_user(user) {
+        return failed("The cron user is not valid.".to_owned());
+    }
+    for entry in &parsed.entries {
+        if !valid_cron_schedule(entry.schedule.trim()) {
+            return failed("A cron schedule is not valid.".to_owned());
+        }
+        if !valid_cron_command(&entry.command) {
+            return failed("A cron command is not valid.".to_owned());
+        }
+    }
+
+    if let Err(error) = fs::create_dir_all(root) {
+        return failed(format!("Could not create the cron directory: {error}"));
+    }
+    let path = root.join(format!("veehost-{}", parsed.website_id));
+
+    if parsed.entries.is_empty() {
+        if path.exists()
+            && let Err(error) = fs::remove_file(&path)
+        {
+            return failed(format!("Could not remove the cron file: {error}"));
+        }
+    } else {
+        let mut content = "# Managed by VeeHost. Do not edit by hand.\n".to_owned();
+        for entry in &parsed.entries {
+            content.push_str(&format!(
+                "{} {} {}\n",
+                entry.schedule.split_whitespace().collect::<Vec<_>>().join(" "),
+                user,
+                entry.command.trim()
+            ));
+        }
+        if let Err(error) = fs::write(&path, content) {
+            return failed(format!("Could not write the cron file: {error}"));
+        }
+    }
+
+    (
+        "completed",
+        Some(json!({ "website_id": parsed.website_id, "entries": parsed.entries.len() }).to_string()),
+        None,
+        vec![JobLogEntry {
+            level: "info".to_owned(),
+            message: format!("cron.apply completed for website {}", parsed.website_id),
+        }],
+    )
+}
+
+fn run_cron_apply(payload: &str) -> (&'static str, Option<String>, Option<String>, Vec<JobLogEntry>) {
+    let root = std::env::var("VEEHOST_CRON_DIR")
+        .ok()
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "/etc/cron.d".to_owned());
+
+    apply_cron_with(payload, Path::new(&root))
+}
+
 fn execute(kind: &str, payload: &str) -> (&'static str, Option<String>, Option<String>, Vec<JobLogEntry>) {
     if !is_supported_job_kind(kind) {
         let error = format!("Unsupported job kind: {kind}");
@@ -1365,6 +1483,7 @@ fn execute(kind: &str, payload: &str) -> (&'static str, Option<String>, Option<S
         | "database_grant.revoke" => run_database_job(kind, payload),
         "database_sqlite.create" => run_sqlite_create(payload),
         "monitoring.health" => run_monitoring_job(payload),
+        "cron.apply" => run_cron_apply(payload),
         "process.create" | "process.start" | "process.stop" | "process.restart" | "process.logs" => (
             "completed",
             Some(json!({ "kind": kind }).to_string()),
@@ -1498,6 +1617,57 @@ mod tests {
         let (status, _, error, _) = execute("ssl.renew", &payload);
         assert_eq!(status, "failed");
         assert!(error.expect("error").contains("provider"));
+    }
+
+    #[test]
+    fn cron_apply_writes_removes_and_validates_cron_files() {
+        let unique = format!("veehost-cron-test-{}-{}", std::process::id(), unix_now());
+        let root = std::env::temp_dir().join(unique);
+
+        let payload = json!({
+            "website_id": 42,
+            "user": "www-data",
+            "entries": [
+                { "schedule": "* * * * *", "command": "php artisan schedule:run" },
+                { "schedule": "0 3 * * *", "command": "php artisan backup:run" }
+            ]
+        })
+        .to_string();
+        let (status, output, error, logs) = apply_cron_with(&payload, &root);
+        assert_eq!(status, "completed");
+        assert!(output.expect("output").contains("42"));
+        assert!(error.is_none());
+        assert_eq!(logs.len(), 1);
+
+        let path = root.join("veehost-42");
+        let content = fs::read_to_string(&path).expect("cron file");
+        assert!(content.contains("* * * * * www-data php artisan schedule:run"));
+        assert!(content.contains("0 3 * * * www-data php artisan backup:run"));
+
+        let empty = json!({ "website_id": 42, "entries": [] }).to_string();
+        let (status, _, _, _) = apply_cron_with(&empty, &root);
+        assert_eq!(status, "completed");
+        assert!(!path.exists());
+
+        let bad_schedule = json!({
+            "website_id": 7,
+            "entries": [{ "schedule": "* * *", "command": "echo hi" }]
+        })
+        .to_string();
+        let (status, _, error, _) = apply_cron_with(&bad_schedule, &root);
+        assert_eq!(status, "failed");
+        assert!(error.expect("error").contains("schedule"));
+
+        let bad_command = json!({
+            "website_id": 7,
+            "entries": [{ "schedule": "* * * * *", "command": "echo hi\nrm -rf /" }]
+        })
+        .to_string();
+        let (status, _, error, _) = apply_cron_with(&bad_command, &root);
+        assert_eq!(status, "failed");
+        assert!(error.expect("error").contains("command"));
+
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
