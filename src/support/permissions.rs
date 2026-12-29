@@ -13,6 +13,7 @@ pub const WEBSITES_MANAGE: &str = "websites.manage";
 pub const DOMAINS_VIEW: &str = "domains.view";
 pub const DOMAINS_MANAGE: &str = "domains.manage";
 pub const DATABASES_MANAGE: &str = "databases.manage";
+pub const BACKUPS_MANAGE: &str = "backups.manage";
 
 pub const ADMIN_ROLE: &str = "admin";
 pub const CUSTOMER_ROLE: &str = "customer";
@@ -85,7 +86,7 @@ pub const CATALOG: &[Definition] = &[
         group_name: "Hosting",
     },
     Definition {
-        name: "backups.manage",
+        name: BACKUPS_MANAGE,
         label: "Manage backups and restores",
         group_name: "Operations",
     },

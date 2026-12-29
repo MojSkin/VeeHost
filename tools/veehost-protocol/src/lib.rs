@@ -45,6 +45,9 @@ pub const JOB_KINDS: &[&str] = &[
     "monitoring.health",
     "cron.apply",
     "cron.run",
+    "backup.create",
+    "backup.restore",
+    "backup.delete",
 ];
 
 /// Default heartbeat interval in seconds.
@@ -353,6 +356,9 @@ mod tests {
         assert!(is_supported_job_kind("monitoring.health"));
         assert!(is_supported_job_kind("cron.apply"));
         assert!(is_supported_job_kind("cron.run"));
+        assert!(is_supported_job_kind("backup.create"));
+        assert!(is_supported_job_kind("backup.restore"));
+        assert!(is_supported_job_kind("backup.delete"));
         assert!(!is_supported_job_kind("shell.exec"));
     }
 }
