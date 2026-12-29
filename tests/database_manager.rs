@@ -344,6 +344,106 @@ async fn database_users_are_encrypted_and_grants_can_be_added_and_revoked(app: A
 }
 
 #[laravel::test]
+async fn database_user_password_can_be_rotated_without_exposing_the_secret(app: Application) -> laravel::Result<()> {
+    let user = customer().await?;
+    let (website, _) = site(&user).await?;
+
+    app.post(format!("/websites/{}/databases", website.id))
+        .acting_as(&user)
+        .form([("name", "app"), ("engine", "postgresql")])
+        .await
+        .assert_redirect_to("/databases");
+    let database = Database::query()
+        .filter(Database::name.eq("app"))
+        .first_or_fail()
+        .await?;
+
+    app.post(format!("/databases/{}/users", database.id))
+        .acting_as(&user)
+        .form([("username", "app_user"), ("password", "old-secret")])
+        .await
+        .assert_redirect_to("/databases");
+    let database_user = DatabaseUser::query()
+        .filter(DatabaseUser::database_id.eq(database.id))
+        .first_or_fail()
+        .await?;
+    let old_encrypted = database_user
+        .password_encrypted
+        .clone()
+        .expect("old encrypted password");
+    let url = format!("/database-users/{}/rotate-password", database_user.id);
+
+    // An empty password is rejected and leaves the old password in place.
+    app.post(&url)
+        .acting_as(&user)
+        .from("/databases")
+        .form([("password", "   ")])
+        .await
+        .assert_redirect_back_with_errors(&["password"]);
+    let unchanged = DatabaseUser::query()
+        .filter(DatabaseUser::id.eq(database_user.id))
+        .first_or_fail()
+        .await?;
+    assert_eq!(unchanged.password_encrypted.as_deref(), Some(old_encrypted.as_str()));
+
+    let new_secret = "N3w-secret!pass";
+    app.post(&url)
+        .acting_as(&user)
+        .form([("password", new_secret)])
+        .await
+        .assert_redirect_to("/databases")
+        .assert_session_has("status", "Password for database user app_user was rotated.");
+
+    let rotated = DatabaseUser::query()
+        .filter(DatabaseUser::id.eq(database_user.id))
+        .first_or_fail()
+        .await?;
+    let encrypted = rotated.password_encrypted.clone().expect("encrypted password");
+    assert_ne!(encrypted, old_encrypted);
+    assert_ne!(encrypted, new_secret);
+    assert_eq!(laravel::crypt::decrypt_string(&encrypted)?, new_secret);
+    assert_eq!(rotated.username, "app_user");
+    assert_eq!(rotated.status, "active");
+
+    let audit = AuditLog::query()
+        .filter(AuditLog::action.eq("databases.user_password_rotated"))
+        .get()
+        .await?;
+    assert_eq!(audit.len(), 1);
+    assert!(audit.iter().all(|entry| {
+        let description = entry.description.as_deref().unwrap_or_default();
+        !description.contains(new_secret) && !description.contains("old-secret")
+    }));
+
+    let page = app.get("/databases").acting_as(&user).await.assert_inertia();
+    let props = page.prop("databases").expect("databases props").to_string();
+    assert!(!props.contains(new_secret));
+    assert!(!props.contains(&encrypted));
+
+    // Another customer cannot rotate the password.
+    let stranger = customer().await?;
+    app.post(&url)
+        .acting_as(&stranger)
+        .form([("password", "hijack-secret")])
+        .await
+        .assert_forbidden();
+    let after = DatabaseUser::query()
+        .filter(DatabaseUser::id.eq(database_user.id))
+        .first_or_fail()
+        .await?;
+    assert_eq!(after.password_encrypted.as_deref(), Some(encrypted.as_str()));
+
+    // A missing database user returns 404.
+    app.post("/database-users/999999/rotate-password")
+        .acting_as(&user)
+        .form([("password", "other-secret")])
+        .await
+        .assert_not_found();
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn sqlite_databases_reject_server_users_and_grants(app: Application) -> laravel::Result<()> {
     let user = customer().await?;
     let (website, _) = site(&user).await?;
