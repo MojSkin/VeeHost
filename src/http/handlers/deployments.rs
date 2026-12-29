@@ -78,7 +78,7 @@ pub async fn deploy_zip(
 
     let tenant = Tenant::query().filter(Tenant::id.eq(website.tenant_id)).first().await?.unwrap();
     let uploaded_path = if let Some(file) = form.zip_file {
-        file.store("deployments").await?
+        file.path().to_string_lossy().to_string()
     } else {
         return Err(laravel::abort(400));
     };
