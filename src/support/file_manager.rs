@@ -1,5 +1,3 @@
-use std::path::{Path, PathBuf};
-
 use crate::models::Website;
 use crate::support::web_server;
 
@@ -35,15 +33,15 @@ pub fn valid_relative_path(input: &str) -> bool {
         .all(|segment| segment == "." || valid_entry_name(segment))
 }
 
-/// Join a relative path to an absolute root without escaping it.
-pub fn resolve_inside(root: &str, relative: &str) -> Option<PathBuf> {
-    let root_path = Path::new(root);
-    if !root_path.is_absolute() || !valid_relative_path(relative) {
+/// Join a relative path to an absolute POSIX root without escaping it.
+pub fn resolve_inside(root: &str, relative: &str) -> Option<String> {
+    let root = root.trim_end_matches('/');
+
+    if !root.starts_with('/') || !valid_relative_path(relative) {
         return None;
     }
 
-    let mut resolved = PathBuf::from(root_path);
-
+    let mut parts = Vec::new();
     for segment in relative.trim().split('/') {
         if segment.is_empty() || segment == "." {
             continue;
@@ -53,10 +51,16 @@ pub fn resolve_inside(root: &str, relative: &str) -> Option<PathBuf> {
             return None;
         }
 
-        resolved.push(segment);
+        parts.push(segment);
     }
 
-    resolved.starts_with(root_path).then_some(resolved)
+    let resolved = if parts.is_empty() {
+        root.to_owned()
+    } else {
+        format!("{root}/{}", parts.join("/"))
+    };
+
+    (resolved == root || resolved.starts_with(&format!("{root}/"))).then_some(resolved)
 }
 
 /// Files the web server must never expose publicly.
@@ -92,11 +96,9 @@ mod tests {
         let root = "/home/veehost/tenants/1/sites/2/current";
         assert_eq!(
             resolve_inside(root, "public/index.php"),
-            Some(PathBuf::from(
-                "/home/veehost/tenants/1/sites/2/current/public/index.php"
-            ))
+            Some("/home/veehost/tenants/1/sites/2/current/public/index.php".to_owned())
         );
-        assert_eq!(resolve_inside(root, "."), Some(PathBuf::from(root)));
+        assert_eq!(resolve_inside(root, "."), Some(root.to_owned()));
         assert_eq!(resolve_inside(root, "../other"), None);
         assert_eq!(resolve_inside("relative-root", "file.txt"), None);
     }
