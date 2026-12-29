@@ -13,11 +13,15 @@ pub fn release_root(tenant_id: u64, website_id: u64) -> PathBuf {
 }
 
 pub fn version_string() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
-        .as_secs();
-    format!("{}", now)
+        .as_millis() as u64;
+    let sequence = SEQUENCE.fetch_add(1, Ordering::SeqCst);
+    format!("{now}-{sequence}")
 }
 
 pub async fn deploy_zip(

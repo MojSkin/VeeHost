@@ -2,7 +2,7 @@ use laravel::model::{create, update};
 use laravel::str;
 use serde_json::json;
 
-use crate::models::{Domain, NodeJob, RuntimeProfile, Tenant, User, Website, WebsiteWebServerConfig};
+use crate::models::{Domain, NodeJob, RuntimeProfile, Tenant, User, Website, WebsiteRelease, WebsiteWebServerConfig};
 use crate::support::web_server;
 
 /// Return the user's personal tenant, creating it on first use.
@@ -223,11 +223,24 @@ pub async fn sync_web_server(website: &mut Website) -> laravel::Result<()> {
         .get()
         .await?;
 
-    let nginx = web_server::render_nginx(website, &domains);
+    let active_release = WebsiteRelease::query()
+        .filter(WebsiteRelease::website_id.eq(website.id) & WebsiteRelease::status.eq("active"))
+        .order_by(WebsiteRelease::id.desc())
+        .first()
+        .await?;
+
+    let (nginx, php_fpm) = match active_release.as_ref().map(|release| release.path.as_str()) {
+        Some(release_path) => (
+            web_server::render_nginx_for_release(website, &domains, release_path),
+            web_server::render_php_fpm_for_release(website, release_path),
+        ),
+        None => (
+            web_server::render_nginx(website, &domains),
+            web_server::render_php_fpm(website),
+        ),
+    };
     let nginx_row = store_config(website, "nginx", &nginx).await?;
     let nginx_checksum = nginx_row.checksum.clone();
-
-    let php_fpm = web_server::render_php_fpm(website);
     let php_row = match php_fpm.as_deref() {
         Some(config) => Some(store_config(website, "php-fpm", config).await?),
         None => None,
