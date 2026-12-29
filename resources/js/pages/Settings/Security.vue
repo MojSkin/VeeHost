@@ -92,7 +92,6 @@ const t = useTranslator();
                             inputmode="numeric"
                             autocomplete="one-time-code"
                             :label="t('Code from your app')"
-                            required
                             :error="errors.code"
                         />
                         <Button type="submit" :disabled="processing">{{ t('Confirm and enable') }}</Button>
@@ -149,7 +148,6 @@ const t = useTranslator();
                         type="password"
                         :label="t('Current password')"
                         autocomplete="current-password"
-                        required
                         :error="errors.current_password"
                     />
                     <Input
@@ -157,7 +155,6 @@ const t = useTranslator();
                         type="password"
                         :label="t('New password')"
                         autocomplete="new-password"
-                        required
                         :error="errors.password"
                     />
                     <Input
@@ -165,7 +162,6 @@ const t = useTranslator();
                         type="password"
                         :label="t('Confirm new password')"
                         autocomplete="new-password"
-                        required
                         :error="errors.password_confirmation"
                     />
                     <Button type="submit" :disabled="processing">{{ t('Update password') }}</Button>
@@ -189,7 +185,6 @@ const t = useTranslator();
                         type="password"
                         :label="t('Password')"
                         autocomplete="current-password"
-                        required
                         :error="errors.password"
                     />
                     <Button type="submit" variant="secondary" :disabled="processing">

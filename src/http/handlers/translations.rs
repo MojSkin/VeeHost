@@ -116,3 +116,87 @@ pub async fn destroy(user: Authenticated<User>, Valid(form): Valid<RemoveTransla
 
     Ok(Redirect::to(format!("/admin/translations?locale={}", form.locale)).with("status", "Override removed."))
 }
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct SaveLocale {
+    #[validate(required, max_length(16))]
+    code: String,
+    #[validate(required, max_length(128))]
+    name: String,
+    #[validate(required)]
+    calendar: String,
+    #[validate(required)]
+    direction: String,
+}
+
+pub async fn save_locale(user: Authenticated<User>, Valid(form): Valid<SaveLocale>) -> laravel::Result<Redirect> {
+    access::authorize(&user, permissions::TRANSLATIONS_MANAGE).await?;
+
+    let code = form.code.trim().to_lowercase();
+    if !code
+        .chars()
+        .all(|character| character.is_ascii_lowercase() || character.is_ascii_digit() || character == '-' || character == '_')
+        || code.is_empty()
+    {
+        invalid!(code => "The language code is not valid.");
+    }
+
+    if form.calendar != "jalali" && form.calendar != "gregorian" {
+        invalid!(calendar => "The calendar is not valid.");
+    }
+    if form.direction != "rtl" && form.direction != "ltr" {
+        invalid!(direction => "The writing direction is not valid.");
+    }
+
+    for (key, value) in [
+        ("language_name", form.name.clone()),
+        ("calendar", form.calendar.clone()),
+        ("direction", form.direction.clone()),
+    ] {
+        Translation::update_or_create(
+            Translation::locale.eq(&code) & Translation::key.eq(key),
+            create!(Translation {
+                locale: &code,
+                key,
+                value: &value,
+            }),
+        )
+        .await?;
+    }
+
+    audit::record(
+        Some(&user),
+        "translations.locale_saved",
+        &format!("Saved language '{} ({})'", form.name, code),
+    )
+    .await?;
+
+    Ok(Redirect::to(format!("/admin/translations?locale={}", code))
+        .with("status", "Language saved."))
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct RemoveLocale {
+    #[validate(required, max_length(16))]
+    code: String,
+}
+
+pub async fn destroy_locale(user: Authenticated<User>, Valid(form): Valid<RemoveLocale>) -> laravel::Result<Redirect> {
+    access::authorize(&user, permissions::TRANSLATIONS_MANAGE).await?;
+
+    Translation::query()
+        .filter(Translation::locale.eq(&form.code))
+        .delete()
+        .await?;
+
+    audit::record(
+        Some(&user),
+        "translations.locale_removed",
+        &format!("Removed language '{}'", form.code),
+    )
+    .await?;
+
+    Ok(Redirect::to("/admin/translations").with("status", "Language removed."))
+}

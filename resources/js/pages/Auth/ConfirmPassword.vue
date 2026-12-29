@@ -20,7 +20,6 @@ const t = useTranslator();
                 type="password"
                 :label="t('Password')"
                 autocomplete="current-password"
-                required
                 autofocus
                 :error="errors.password"
             />

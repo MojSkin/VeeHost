@@ -34,7 +34,6 @@ const { status } = usePage<SharedProps>().props;
                     type="email"
                     autocomplete="email"
                     placeholder="you@example.com"
-                    required
                     autofocus
                     class="block w-full rounded-lg border border-[#2c4549] bg-[#192b31] px-3 py-2 text-sm text-[#eff6f2] placeholder:text-[#687d79] focus:outline-none focus:ring-2 focus:ring-[#5ed6c0] focus:ring-inset"
                 />
@@ -48,7 +47,6 @@ const { status } = usePage<SharedProps>().props;
                     name="password"
                     type="password"
                     autocomplete="current-password"
-                    required
                     class="block w-full rounded-lg border border-[#2c4549] bg-[#192b31] px-3 py-2 text-sm text-[#eff6f2] placeholder:text-[#687d79] focus:outline-none focus:ring-2 focus:ring-[#5ed6c0] focus:ring-inset"
                 />
                 <p v-if="errors.password" class="text-sm text-red-400">{{ errors.password }}</p>

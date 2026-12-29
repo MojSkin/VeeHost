@@ -23,7 +23,6 @@ const t = useTranslator();
                     name="name"
                     type="text"
                     autocomplete="name"
-                    required
                     autofocus
                     class="block w-full rounded-lg border border-[#2c4549] bg-[#192b31] px-3 py-2 text-sm text-[#eff6f2] placeholder:text-[#687d79] focus:outline-none focus:ring-2 focus:ring-[#5ed6c0] focus:ring-inset"
                 />
@@ -38,7 +37,6 @@ const t = useTranslator();
                     type="email"
                     autocomplete="email"
                     placeholder="you@example.com"
-                    required
                     class="block w-full rounded-lg border border-[#2c4549] bg-[#192b31] px-3 py-2 text-sm text-[#eff6f2] placeholder:text-[#687d79] focus:outline-none focus:ring-2 focus:ring-[#5ed6c0] focus:ring-inset"
                 />
                 <p v-if="errors.email" class="text-sm text-red-400">{{ errors.email }}</p>
@@ -51,7 +49,6 @@ const t = useTranslator();
                     name="password"
                     type="password"
                     autocomplete="new-password"
-                    required
                     class="block w-full rounded-lg border border-[#2c4549] bg-[#192b31] px-3 py-2 text-sm text-[#eff6f2] placeholder:text-[#687d79] focus:outline-none focus:ring-2 focus:ring-[#5ed6c0] focus:ring-inset"
                 />
                 <p class="text-sm text-[#687d79]">{{ t('Use at least 8 characters.') }}</p>
@@ -67,7 +64,6 @@ const t = useTranslator();
                     name="password_confirmation"
                     type="password"
                     autocomplete="new-password"
-                    required
                     class="block w-full rounded-lg border border-[#2c4549] bg-[#192b31] px-3 py-2 text-sm text-[#eff6f2] placeholder:text-[#687d79] focus:outline-none focus:ring-2 focus:ring-[#5ed6c0] focus:ring-inset"
                 />
                 <p v-if="errors.password_confirmation" class="text-sm text-red-400">

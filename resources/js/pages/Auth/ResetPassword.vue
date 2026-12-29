@@ -32,7 +32,6 @@ const t = useTranslator();
                 type="password"
                 :label="t('New password')"
                 autocomplete="new-password"
-                required
                 autofocus
                 :error="errors.password"
             />
@@ -41,7 +40,6 @@ const t = useTranslator();
                 type="password"
                 :label="t('Confirm new password')"
                 autocomplete="new-password"
-                required
                 :error="errors.password_confirmation"
             />
             <Button type="submit" class="w-full" :disabled="processing">
