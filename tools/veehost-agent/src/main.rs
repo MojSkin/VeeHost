@@ -5,8 +5,9 @@
 //! control-plane signing key before it runs.
 
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode};
+use std::process::{Command, ExitCode, Stdio};
 use std::time::Duration;
 
 use serde::de::DeserializeOwned;
@@ -571,6 +572,481 @@ fn run_ssl_job(kind: &str, payload: &str) -> (&'static str, Option<String>, Opti
     })
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DatabaseEngine {
+    Postgres,
+    MySql,
+}
+
+impl DatabaseEngine {
+    fn parse(value: &str) -> Result<Self, String> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "postgresql" | "postgres" => Ok(Self::Postgres),
+            "mysql" | "mariadb" => Ok(Self::MySql),
+            _ => Err("The database engine is not supported.".to_owned()),
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Postgres => "postgresql",
+            Self::MySql => "mysql",
+        }
+    }
+
+    fn binary(self) -> String {
+        let (env_key, default_binary) = match self {
+            Self::Postgres => ("VEEHOST_PSQL_BIN", "psql"),
+            Self::MySql => ("VEEHOST_MYSQL_BIN", "mysql"),
+        };
+
+        std::env::var(env_key)
+            .ok()
+            .map(|value| value.trim().to_owned())
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| default_binary.to_owned())
+    }
+
+    fn args(self) -> Vec<String> {
+        match self {
+            Self::Postgres => vec![
+                "-X".to_owned(),
+                "--set=ON_ERROR_STOP=1".to_owned(),
+                "--dbname=postgres".to_owned(),
+            ],
+            Self::MySql => vec!["--batch".to_owned()],
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct DatabasePayload {
+    engine: String,
+    #[serde(alias = "database")]
+    name: String,
+    #[serde(default)]
+    charset: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct DatabaseUserPayload {
+    engine: String,
+    username: String,
+    #[serde(default)]
+    password: Option<String>,
+    #[serde(default)]
+    host: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct DatabaseGrantPayload {
+    engine: String,
+    #[serde(alias = "name")]
+    database: String,
+    username: String,
+    #[serde(default)]
+    host: Option<String>,
+    privilege: String,
+}
+
+#[derive(Deserialize)]
+struct SqlitePayload {
+    path: String,
+}
+
+struct DatabaseCommand {
+    binary: String,
+    args: Vec<String>,
+    sql: String,
+    summary: serde_json::Value,
+    log: String,
+}
+
+fn valid_database_identifier(name: &str) -> bool {
+    let mut characters = name.chars();
+    let Some(first) = characters.next() else {
+        return false;
+    };
+
+    name.len() <= 63
+        && (first.is_ascii_lowercase() || first == '_')
+        && characters.all(|character| character.is_ascii_lowercase() || character.is_ascii_digit() || character == '_')
+}
+
+fn reserved_database_name(name: &str) -> bool {
+    matches!(
+        name,
+        "postgres" | "template0" | "template1" | "mysql" | "information_schema" | "performance_schema" | "sys"
+    )
+}
+
+fn database_identifier(value: &str, label: &str) -> Result<String, String> {
+    let name = value.trim().to_ascii_lowercase();
+    if !valid_database_identifier(&name) {
+        return Err(format!("The {label} is not valid."));
+    }
+    if reserved_database_name(&name) {
+        return Err(format!("The {label} is reserved."));
+    }
+
+    Ok(name)
+}
+
+fn valid_database_host(host: &str) -> bool {
+    if host.is_empty() || host.len() > 120 || host.chars().any(char::is_control) {
+        return false;
+    }
+
+    host == "%"
+        || host == "localhost"
+        || host.parse::<std::net::IpAddr>().is_ok()
+        || (host.contains('.')
+            && host.len() <= 253
+            && host.split('.').all(|label| {
+                !label.is_empty()
+                    && label.len() <= 63
+                    && !label.starts_with('-')
+                    && !label.ends_with('-')
+                    && label.chars().all(|character| {
+                        character.is_ascii_lowercase() || character.is_ascii_digit() || character == '-'
+                    })
+            }))
+}
+
+fn database_host(value: Option<&str>) -> Result<String, String> {
+    let host = value
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or("localhost");
+    if !valid_database_host(host) {
+        return Err("The database user host is not valid.".to_owned());
+    }
+
+    Ok(host.to_owned())
+}
+
+fn database_password(value: Option<&str>) -> Result<Option<&str>, String> {
+    let password = value.map(str::trim).filter(|value| !value.is_empty());
+    if let Some(password) = password
+        && (password.len() > 255 || password.chars().any(char::is_control))
+    {
+        return Err("The database user password is not valid.".to_owned());
+    }
+
+    Ok(password)
+}
+
+fn postgres_literal(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "''"))
+}
+
+fn mysql_literal(value: &str) -> String {
+    format!("'{}'", value.replace('\\', "\\\\").replace('\'', "''"))
+}
+
+fn valid_charset(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 40
+        && value
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || character == '_' || character == '-')
+}
+
+fn database_privileges(privilege: &str) -> Result<String, String> {
+    match privilege.trim().to_ascii_lowercase().as_str() {
+        "all" => Ok("ALL PRIVILEGES".to_owned()),
+        "read" => Ok("SELECT".to_owned()),
+        "write" => Ok("INSERT, UPDATE, DELETE".to_owned()),
+        _ => Err("The database privilege is not valid.".to_owned()),
+    }
+}
+
+fn parse_database_payload<T: DeserializeOwned>(payload: &str) -> Result<T, String> {
+    serde_json::from_str(payload).map_err(|_| "The database job payload is not valid.".to_owned())
+}
+
+/// Build the SQL command for a PostgreSQL or MySQL database, user or grant job.
+fn build_database_command(kind: &str, payload: &str) -> Result<DatabaseCommand, String> {
+    let (engine, sql, summary, log) = match kind {
+        "database.create" => {
+            let parsed: DatabasePayload = parse_database_payload(payload)?;
+            let engine = DatabaseEngine::parse(&parsed.engine)?;
+            let name = database_identifier(&parsed.name, "database name")?;
+            let charset = parsed
+                .charset
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty());
+            if let Some(charset) = charset
+                && !valid_charset(charset)
+            {
+                return Err("The database charset is not valid.".to_owned());
+            }
+
+            let sql = match engine {
+                DatabaseEngine::Postgres => format!(
+                    "CREATE DATABASE \"{name}\" ENCODING {};",
+                    postgres_literal(charset.unwrap_or("UTF8"))
+                ),
+                DatabaseEngine::MySql => format!(
+                    "CREATE DATABASE IF NOT EXISTS `{name}` CHARACTER SET {};",
+                    charset.unwrap_or("utf8mb4").to_ascii_lowercase()
+                ),
+            };
+            (
+                engine,
+                sql,
+                json!({ "kind": kind, "engine": engine.label(), "database": name }),
+                format!("{kind} completed for database {name}"),
+            )
+        }
+        "database.delete" => {
+            let parsed: DatabasePayload = parse_database_payload(payload)?;
+            let engine = DatabaseEngine::parse(&parsed.engine)?;
+            let name = database_identifier(&parsed.name, "database name")?;
+            let sql = match engine {
+                DatabaseEngine::Postgres => format!("DROP DATABASE IF EXISTS \"{name}\";"),
+                DatabaseEngine::MySql => format!("DROP DATABASE IF EXISTS `{name}`;"),
+            };
+            (
+                engine,
+                sql,
+                json!({ "kind": kind, "engine": engine.label(), "database": name }),
+                format!("{kind} completed for database {name}"),
+            )
+        }
+        "database_user.create" => {
+            let parsed: DatabaseUserPayload = parse_database_payload(payload)?;
+            let engine = DatabaseEngine::parse(&parsed.engine)?;
+            let username = database_identifier(&parsed.username, "username")?;
+            let host = database_host(parsed.host.as_deref())?;
+            let password = database_password(parsed.password.as_deref())?;
+            let sql = match engine {
+                DatabaseEngine::Postgres => match password {
+                    Some(password) => format!(
+                        "CREATE ROLE \"{username}\" WITH LOGIN PASSWORD {};",
+                        postgres_literal(password)
+                    ),
+                    None => format!("CREATE ROLE \"{username}\" WITH LOGIN;"),
+                },
+                DatabaseEngine::MySql => match password {
+                    Some(password) => format!(
+                        "CREATE USER IF NOT EXISTS {}@{} IDENTIFIED BY {};",
+                        mysql_literal(&username),
+                        mysql_literal(&host),
+                        mysql_literal(password)
+                    ),
+                    None => format!(
+                        "CREATE USER IF NOT EXISTS {}@{};",
+                        mysql_literal(&username),
+                        mysql_literal(&host)
+                    ),
+                },
+            };
+            (
+                engine,
+                sql,
+                json!({ "kind": kind, "engine": engine.label(), "username": username, "host": host }),
+                format!("{kind} completed for user {username}"),
+            )
+        }
+        "database_user.delete" => {
+            let parsed: DatabaseUserPayload = parse_database_payload(payload)?;
+            let engine = DatabaseEngine::parse(&parsed.engine)?;
+            let username = database_identifier(&parsed.username, "username")?;
+            let host = database_host(parsed.host.as_deref())?;
+            let _ = database_password(parsed.password.as_deref())?;
+            let sql = match engine {
+                DatabaseEngine::Postgres => format!("DROP ROLE IF EXISTS \"{username}\";"),
+                DatabaseEngine::MySql => format!(
+                    "DROP USER IF EXISTS {}@{};",
+                    mysql_literal(&username),
+                    mysql_literal(&host)
+                ),
+            };
+            (
+                engine,
+                sql,
+                json!({ "kind": kind, "engine": engine.label(), "username": username, "host": host }),
+                format!("{kind} completed for user {username}"),
+            )
+        }
+        "database_grant.add" | "database_grant.revoke" => {
+            let parsed: DatabaseGrantPayload = parse_database_payload(payload)?;
+            let engine = DatabaseEngine::parse(&parsed.engine)?;
+            let database = database_identifier(&parsed.database, "database name")?;
+            let username = database_identifier(&parsed.username, "username")?;
+            let host = database_host(parsed.host.as_deref())?;
+            let privilege_name = parsed.privilege.trim().to_ascii_lowercase();
+            let privileges = database_privileges(&privilege_name)?;
+            let sql = match (kind, engine) {
+                ("database_grant.add", DatabaseEngine::Postgres) => {
+                    format!("GRANT {privileges} ON DATABASE \"{database}\" TO \"{username}\";")
+                }
+                ("database_grant.revoke", DatabaseEngine::Postgres) => {
+                    format!("REVOKE {privileges} ON DATABASE \"{database}\" FROM \"{username}\";")
+                }
+                ("database_grant.add", DatabaseEngine::MySql) => format!(
+                    "GRANT {privileges} ON `{database}`.* TO {}@{};",
+                    mysql_literal(&username),
+                    mysql_literal(&host)
+                ),
+                _ => format!(
+                    "REVOKE {privileges} ON `{database}`.* FROM {}@{};",
+                    mysql_literal(&username),
+                    mysql_literal(&host)
+                ),
+            };
+            (
+                engine,
+                sql,
+                json!({
+                    "kind": kind,
+                    "engine": engine.label(),
+                    "database": database,
+                    "username": username,
+                    "host": host,
+                    "privilege": privilege_name
+                }),
+                format!("{kind} completed for user {username} on database {database}"),
+            )
+        }
+        _ => return Err(format!("Unsupported database job kind: {kind}")),
+    };
+
+    Ok(DatabaseCommand {
+        binary: engine.binary(),
+        args: engine.args(),
+        sql,
+        summary,
+        log,
+    })
+}
+
+/// Run a database SQL job through a configurable database tool. SQL goes through stdin.
+fn run_database_sql_with<F>(
+    kind: &str,
+    payload: &str,
+    runner: F,
+) -> (&'static str, Option<String>, Option<String>, Vec<JobLogEntry>)
+where
+    F: FnOnce(&str, &[String], &str) -> Result<(bool, String, String), String>,
+{
+    let command = match build_database_command(kind, payload) {
+        Ok(command) => command,
+        Err(error) => return failed(error),
+    };
+
+    match runner(&command.binary, &command.args, &command.sql) {
+        Ok((true, _stdout, _stderr)) => (
+            "completed",
+            Some(command.summary.to_string()),
+            None,
+            vec![JobLogEntry {
+                level: "info".to_owned(),
+                message: command.log,
+            }],
+        ),
+        Ok((false, _stdout, stderr)) => {
+            let detail: String = stderr.trim().chars().take(2048).collect();
+            failed(format!("The database command failed: {detail}"))
+        }
+        Err(error) => failed(format!("Could not run the database tool: {error}")),
+    }
+}
+
+fn run_database_job(kind: &str, payload: &str) -> (&'static str, Option<String>, Option<String>, Vec<JobLogEntry>) {
+    run_database_sql_with(kind, payload, |binary, args, sql| {
+        let mut child = Command::new(binary)
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|error| error.to_string())?;
+
+        if let Some(mut stdin) = child.stdin.take() {
+            stdin.write_all(sql.as_bytes()).map_err(|error| error.to_string())?;
+        }
+
+        let output = child.wait_with_output().map_err(|error| error.to_string())?;
+        Ok((
+            output.status.success(),
+            String::from_utf8_lossy(&output.stdout).into_owned(),
+            String::from_utf8_lossy(&output.stderr).into_owned(),
+        ))
+    })
+}
+
+fn run_sqlite_create_with(
+    payload: &str,
+    root: &Path,
+) -> (&'static str, Option<String>, Option<String>, Vec<JobLogEntry>) {
+    let parsed: SqlitePayload = match serde_json::from_str(payload) {
+        Ok(value) => value,
+        Err(_) => return failed("The database job payload is not valid.".to_owned()),
+    };
+
+    let path_text = parsed.path.trim();
+    if path_text.is_empty() || path_text.len() > 512 || path_text.contains('\0') || path_text.contains("..") {
+        return failed("The SQLite database path is not allowed.".to_owned());
+    }
+
+    let target = Path::new(path_text);
+    if !target.is_absolute() || target.extension().and_then(|value| value.to_str()) != Some("sqlite") {
+        return failed("The SQLite database path is not allowed.".to_owned());
+    }
+
+    let Some(stem) = target.file_stem().and_then(|value| value.to_str()) else {
+        return failed("The SQLite database path is not allowed.".to_owned());
+    };
+    if !valid_database_identifier(&stem.to_ascii_lowercase()) {
+        return failed("The SQLite database path is not allowed.".to_owned());
+    }
+
+    if !root.is_absolute() || !target.starts_with(root) || target == root {
+        return failed("The SQLite database path is outside the allowed directory.".to_owned());
+    }
+
+    if target.exists() {
+        if !target.is_file() {
+            return failed("The SQLite database path is not a file.".to_owned());
+        }
+    } else {
+        if let Some(parent) = target.parent()
+            && let Err(error) = fs::create_dir_all(parent)
+        {
+            return failed(format!("Could not create the SQLite database directory: {error}"));
+        }
+
+        match fs::OpenOptions::new().write(true).create_new(true).open(target) {
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists && target.is_file() => {}
+            Err(error) => return failed(format!("Could not create the SQLite database file: {error}")),
+        }
+    }
+
+    (
+        "completed",
+        Some(json!({ "kind": "database_sqlite.create", "engine": "sqlite", "path": path_text }).to_string()),
+        None,
+        vec![JobLogEntry {
+            level: "info".to_owned(),
+            message: format!("database_sqlite.create completed for {path_text}"),
+        }],
+    )
+}
+
+fn run_sqlite_create(payload: &str) -> (&'static str, Option<String>, Option<String>, Vec<JobLogEntry>) {
+    let root = std::env::var("VEEHOST_SQLITE_ROOT")
+        .ok()
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "/home/veehost/tenants".to_owned());
+
+    run_sqlite_create_with(payload, Path::new(&root))
+}
+
 fn execute(kind: &str, payload: &str) -> (&'static str, Option<String>, Option<String>, Vec<JobLogEntry>) {
     if !is_supported_job_kind(kind) {
         let error = format!("Unsupported job kind: {kind}");
@@ -598,6 +1074,13 @@ fn execute(kind: &str, payload: &str) -> (&'static str, Option<String>, Option<S
         ),
         "nginx.apply_site" | "php_fpm.apply_pool" => apply_config(kind, payload),
         "ssl.issue" | "ssl.renew" => run_ssl_job(kind, payload),
+        "database.create"
+        | "database.delete"
+        | "database_user.create"
+        | "database_user.delete"
+        | "database_grant.add"
+        | "database_grant.revoke" => run_database_job(kind, payload),
+        "database_sqlite.create" => run_sqlite_create(payload),
         other => (
             "failed",
             None,
@@ -742,6 +1225,196 @@ mod tests {
             );
         assert_eq!(status, "failed");
         assert!(error.expect("error").contains("not found"));
+    }
+
+    #[test]
+    fn database_jobs_validate_payload_engine_names_and_privileges() {
+        let (status, _, error, _) = execute("database.create", "{}");
+        assert_eq!(status, "failed");
+        assert!(error.expect("error").contains("payload"));
+
+        let payload = json!({ "engine": "sqlite", "name": "app" }).to_string();
+        let (status, _, error, _) = execute("database.create", &payload);
+        assert_eq!(status, "failed");
+        assert!(error.expect("error").contains("engine"));
+
+        let payload = json!({ "engine": "postgresql", "name": "bad name" }).to_string();
+        let (status, _, error, _) = execute("database.create", &payload);
+        assert_eq!(status, "failed");
+        assert!(error.expect("error").contains("database name"));
+
+        let payload = json!({ "engine": "mysql", "name": "postgres" }).to_string();
+        let (status, _, error, _) = execute("database.delete", &payload);
+        assert_eq!(status, "failed");
+        assert!(error.expect("error").contains("reserved"));
+
+        let payload = json!({
+            "engine": "postgresql",
+            "database": "app",
+            "username": "app_user",
+            "privilege": "superuser"
+        })
+        .to_string();
+        let (status, _, error, _) = execute("database_grant.add", &payload);
+        assert_eq!(status, "failed");
+        assert!(error.expect("error").contains("privilege"));
+
+        let payload = json!({ "engine": "mysql", "username": "app_user", "host": "bad host" }).to_string();
+        let (status, _, error, _) = execute("database_user.create", &payload);
+        assert_eq!(status, "failed");
+        assert!(error.expect("error").contains("host"));
+
+        let payload = json!({ "path": "../app.sqlite" }).to_string();
+        let (status, _, error, _) = execute("database_sqlite.create", &payload);
+        assert_eq!(status, "failed");
+        assert!(error.expect("error").contains("path"));
+    }
+
+    #[test]
+    fn database_jobs_build_postgresql_and_mysql_sql_without_leaking_passwords() {
+        let cases = vec![
+            (
+                "database.create",
+                json!({ "engine": "postgresql", "name": "App_DB", "charset": "UTF8" }).to_string(),
+                "CREATE DATABASE \"app_db\" ENCODING 'UTF8';",
+                "--dbname=postgres",
+            ),
+            (
+                "database.create",
+                json!({ "engine": "mysql", "name": "shop" }).to_string(),
+                "CREATE DATABASE IF NOT EXISTS `shop` CHARACTER SET utf8mb4;",
+                "--batch",
+            ),
+            (
+                "database.delete",
+                json!({ "engine": "mysql", "name": "shop" }).to_string(),
+                "DROP DATABASE IF EXISTS `shop`;",
+                "--batch",
+            ),
+            (
+                "database.delete",
+                json!({ "engine": "postgresql", "name": "app_db" }).to_string(),
+                "DROP DATABASE IF EXISTS \"app_db\";",
+                "--dbname=postgres",
+            ),
+            (
+                "database_user.create",
+                json!({ "engine": "postgresql", "username": "App_User", "password": "p'ass" }).to_string(),
+                "CREATE ROLE \"app_user\" WITH LOGIN PASSWORD 'p''ass';",
+                "--dbname=postgres",
+            ),
+            (
+                "database_user.create",
+                json!({ "engine": "mysql", "username": "shop_user", "host": "%", "password": "s3cret!" }).to_string(),
+                "CREATE USER IF NOT EXISTS 'shop_user'@'%' IDENTIFIED BY 's3cret!';",
+                "--batch",
+            ),
+            (
+                "database_user.delete",
+                json!({ "engine": "mysql", "username": "shop_user", "host": "localhost" }).to_string(),
+                "DROP USER IF EXISTS 'shop_user'@'localhost';",
+                "--batch",
+            ),
+            (
+                "database_grant.add",
+                json!({ "engine": "postgresql", "database": "app_db", "username": "app_user", "privilege": "READ" })
+                    .to_string(),
+                "GRANT SELECT ON DATABASE \"app_db\" TO \"app_user\";",
+                "--dbname=postgres",
+            ),
+            (
+                "database_grant.add",
+                json!({ "engine": "mysql", "name": "shop", "username": "shop_user", "privilege": "write" }).to_string(),
+                "GRANT INSERT, UPDATE, DELETE ON `shop`.* TO 'shop_user'@'localhost';",
+                "--batch",
+            ),
+            (
+                "database_grant.revoke",
+                json!({ "engine": "postgresql", "database": "app_db", "username": "app_user", "privilege": "all" })
+                    .to_string(),
+                "REVOKE ALL PRIVILEGES ON DATABASE \"app_db\" FROM \"app_user\";",
+                "--dbname=postgres",
+            ),
+            (
+                "database_grant.revoke",
+                json!({ "engine": "mysql", "database": "shop", "username": "shop_user", "privilege": "read" })
+                    .to_string(),
+                "REVOKE SELECT ON `shop`.* FROM 'shop_user'@'localhost';",
+                "--batch",
+            ),
+        ];
+
+        for (kind, payload, expected_sql, expected_arg) in cases {
+            let (status, output, error, logs) = run_database_sql_with(kind, &payload, |binary, args, sql| {
+                assert!(!binary.is_empty());
+                assert!(args.iter().any(|arg| arg == expected_arg));
+                assert!(sql.contains(expected_sql), "{kind}: {sql}");
+                Ok((true, String::new(), String::new()))
+            });
+            assert_eq!(status, "completed", "{kind}");
+            let output = output.expect("output");
+            assert!(!output.contains("p'ass"));
+            assert!(!output.contains("s3cret!"));
+            assert!(error.is_none());
+            assert_eq!(logs.len(), 1);
+            assert!(!logs[0].message.contains("s3cret!"));
+        }
+
+        let payload = json!({ "engine": "postgresql", "username": "app_user" }).to_string();
+        let (status, output, error, _) =
+            run_database_sql_with("database_user.delete", &payload, |_binary, _args, sql| {
+                assert_eq!(sql, "DROP ROLE IF EXISTS \"app_user\";");
+                Ok((false, String::new(), "permission denied".to_owned()))
+            });
+        assert_eq!(status, "failed");
+        assert!(output.is_none());
+        assert!(error.expect("error").contains("permission denied"));
+    }
+
+    #[test]
+    fn sqlite_job_creates_file_inside_allowed_root() {
+        let root = std::env::temp_dir().join(format!("veehost-sqlite-{}", random_hex(8)));
+        fs::create_dir_all(&root).expect("temp root");
+
+        let target = root.join("app.sqlite");
+        let payload = json!({ "path": target.to_string_lossy() }).to_string();
+        let (status, output, error, logs) = run_sqlite_create_with(&payload, &root);
+        assert_eq!(status, "completed");
+        assert!(error.is_none());
+        assert!(target.is_file());
+        assert_eq!(fs::metadata(&target).map(|meta| meta.len()).unwrap_or(1), 0);
+        assert!(output.expect("output").contains("app.sqlite"));
+        assert_eq!(logs.len(), 1);
+
+        // Repeating the job is idempotent and keeps the existing file.
+        let (status, _, error, _) = run_sqlite_create_with(&payload, &root);
+        assert_eq!(status, "completed");
+        assert!(error.is_none());
+
+        let outside = std::env::temp_dir().join(format!("outside{}.sqlite", random_hex(8)));
+        let payload = json!({ "path": outside.to_string_lossy() }).to_string();
+        let (status, _, error, _) = run_sqlite_create_with(&payload, &root);
+        assert_eq!(status, "failed");
+        assert!(error.expect("error").contains("outside"));
+        assert!(!outside.exists());
+
+        let payload = json!({ "path": root.join("../evil.sqlite").to_string_lossy() }).to_string();
+        let (status, _, error, _) = run_sqlite_create_with(&payload, &root);
+        assert_eq!(status, "failed");
+        assert!(error.expect("error").contains("path"));
+
+        let payload = json!({ "path": root.join("app.db").to_string_lossy() }).to_string();
+        let (status, _, error, _) = run_sqlite_create_with(&payload, &root);
+        assert_eq!(status, "failed");
+        assert!(error.expect("error").contains("path"));
+
+        fs::create_dir_all(root.join("folder.sqlite")).expect("folder");
+        let payload = json!({ "path": root.join("folder.sqlite").to_string_lossy() }).to_string();
+        let (status, _, error, _) = run_sqlite_create_with(&payload, &root);
+        assert_eq!(status, "failed");
+        assert!(error.expect("error").contains("file"));
+
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
