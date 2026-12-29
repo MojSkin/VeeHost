@@ -134,33 +134,57 @@ fn server_names(website: &Website, domains: &[Domain]) -> String {
     }
 }
 
-/// Render the Nginx site config. All values come from validated fields.
-pub fn render_nginx(website: &Website, domains: &[Domain]) -> String {
+/// Certificate files that certbot creates for a domain.
+pub fn certificate_paths(domain: &str) -> (String, String) {
+    let base = format!("/etc/letsencrypt/live/{domain}");
+    (format!("{base}/fullchain.pem"), format!("{base}/privkey.pem"))
+}
+
+fn render_server(website: &Website, names: &str, listen: &str) -> String {
     let root = site_root(website);
-    let names = server_names(website, domains);
-    let headers = "# Managed by VeeHost. Do not edit by hand.\n";
 
     match website.website_type.as_str() {
         "php" | "laravel" => {
             let version = website.php_version.as_deref().unwrap_or("8.3");
             format!(
-                "{headers}server {{\n    listen 80;\n    server_name {names};\n    root {root};\n    index index.php index.html index.htm;\n\n    location ~ /\\.(?!well-known) {{\n        deny all;\n    }}\n\n    location / {{\n        try_files $uri $uri/ /index.php?$query_string;\n    }}\n\n    location ~ \\.php$ {{\n        include fastcgi_params;\n        fastcgi_pass unix:/run/php/php{version}-fpm-{slug}.sock;\n        fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;\n    }}\n}}\n",
+                "server {{\n{listen}    server_name {names};\n    root {root};\n    index index.php index.html index.htm;\n\n    location ~ /\\.(?!well-known) {{\n        deny all;\n    }}\n\n    location / {{\n        try_files $uri $uri/ /index.php?$query_string;\n    }}\n\n    location ~ \\.php$ {{\n        include fastcgi_params;\n        fastcgi_pass unix:/run/php/php{version}-fpm-{slug}.sock;\n        fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;\n    }}\n}}\n",
                 slug = website.slug
             )
         }
         "process-app" | "docker-app" => {
             let port = website.upstream_port.unwrap_or(8000);
             format!(
-                "{headers}server {{\n    listen 80;\n    server_name {names};\n\n    location ~ /\\.(?!well-known) {{\n        deny all;\n    }}\n\n    location / {{\n        proxy_pass http://127.0.0.1:{port};\n        proxy_http_version 1.1;\n        proxy_set_header Host $host;\n        proxy_set_header X-Real-IP $remote_addr;\n        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n        proxy_set_header X-Forwarded-Proto $scheme;\n    }}\n}}\n"
+                "server {{\n{listen}    server_name {names};\n\n    location ~ /\\.(?!well-known) {{\n        deny all;\n    }}\n\n    location / {{\n        proxy_pass http://127.0.0.1:{port};\n        proxy_http_version 1.1;\n        proxy_set_header Host $host;\n        proxy_set_header X-Real-IP $remote_addr;\n        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n        proxy_set_header X-Forwarded-Proto $scheme;\n    }}\n}}\n"
             )
         }
         "static-build" => format!(
-            "{headers}server {{\n    listen 80;\n    server_name {names};\n    root {root};\n    index index.html;\n\n    location ~ /\\.(?!well-known) {{\n        deny all;\n    }}\n\n    location / {{\n        try_files $uri $uri/ /index.html;\n    }}\n}}\n"
+            "server {{\n{listen}    server_name {names};\n    root {root};\n    index index.html;\n\n    location ~ /\\.(?!well-known) {{\n        deny all;\n    }}\n\n    location / {{\n        try_files $uri $uri/ /index.html;\n    }}\n}}\n"
         ),
         _ => format!(
-            "{headers}server {{\n    listen 80;\n    server_name {names};\n    root {root};\n    index index.html index.htm;\n\n    location ~ /\\.(?!well-known) {{\n        deny all;\n    }}\n\n    location / {{\n        try_files $uri $uri/ =404;\n    }}\n}}\n"
+            "server {{\n{listen}    server_name {names};\n    root {root};\n    index index.html index.htm;\n\n    location ~ /\\.(?!well-known) {{\n        deny all;\n    }}\n\n    location / {{\n        try_files $uri $uri/ =404;\n    }}\n}}\n"
         ),
     }
+}
+
+/// Render the Nginx site config. All values come from validated fields.
+/// Active domains with SSL enabled also get a `listen 443 ssl` server block.
+pub fn render_nginx(website: &Website, domains: &[Domain]) -> String {
+    let headers = "# Managed by VeeHost. Do not edit by hand.\n";
+    let names = server_names(website, domains);
+    let mut config = format!("{headers}{}", render_server(website, &names, "    listen 80;\n"));
+
+    for domain in domains
+        .iter()
+        .filter(|domain| domain.status == "active" && domain.ssl_enabled && valid_domain(&domain.name))
+    {
+        let (certificate, key) = certificate_paths(&domain.name);
+        let listen =
+            format!("    listen 443 ssl;\n    ssl_certificate {certificate};\n    ssl_certificate_key {key};\n");
+        config.push('\n');
+        config.push_str(&render_server(website, &domain.name, &listen));
+    }
+
+    config
 }
 
 /// Render a dedicated PHP-FPM pool for PHP and Laravel sites. Static sites get no pool.
