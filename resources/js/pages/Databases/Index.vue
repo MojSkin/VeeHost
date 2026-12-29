@@ -211,7 +211,19 @@ function formatSize(size: number | null): string {
                                             {{ user.username
                                             }}<span class="text-xs text-zinc-500">@{{ user.host }}</span>
                                         </span>
-                                        <Badge :variant="statusVariant(user.status)">{{ user.status }}</Badge>
+                                        <div class="flex flex-wrap items-center gap-2">
+                                            <Badge :variant="statusVariant(user.status)">{{ user.status }}</Badge>
+                                            <Form
+                                                v-if="canManage"
+                                                :action="`/database-users/${user.id}/delete`"
+                                                method="post"
+                                                v-slot="{ processing }"
+                                            >
+                                                <Button type="submit" variant="ghost" :disabled="processing">
+                                                    {{ t('Delete user') }}
+                                                </Button>
+                                            </Form>
+                                        </div>
                                     </div>
                                     <Form
                                         v-if="canManage"

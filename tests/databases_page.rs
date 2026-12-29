@@ -122,6 +122,10 @@ async fn databases_page_lists_databases_users_and_grants_for_accessible_tenants(
         Some(5432)
     );
     assert_eq!(
+        page.prop("databases.0.users.0.id").and_then(|value| value.as_u64()),
+        Some(database_user.id)
+    );
+    assert_eq!(
         page.prop("databases.0.users.0.username")
             .and_then(|value| value.as_str()),
         Some("app_user")
@@ -159,6 +163,70 @@ async fn databases_page_lists_databases_users_and_grants_for_accessible_tenants(
             .prop("databases")
             .and_then(|value| value.as_array().map(Vec::len)),
         Some(1)
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn databases_page_user_id_matches_the_delete_user_route(app: Application) -> laravel::Result<()> {
+    let user = customer().await?;
+    let site = website(&user, "delete-route").await?;
+    let database = create!(Database {
+        tenant_id: site.tenant_id,
+        website_id: Some(site.id),
+        name: "delete_db",
+        engine: "postgresql",
+        charset: Some("UTF8"),
+        path: None,
+        status: "active",
+        size_bytes: None,
+    })
+    .await?;
+    let database_user = create!(DatabaseUser {
+        tenant_id: site.tenant_id,
+        database_id: Some(database.id),
+        username: "delete_user",
+        host: "localhost",
+        password_encrypted: Some("secret-value"),
+        status: "active",
+    })
+    .await?;
+
+    let page = app.get("/databases").acting_as(&user).await.assert_inertia();
+    assert_eq!(
+        page.prop("databases.0.users.0.id").and_then(|value| value.as_u64()),
+        Some(database_user.id)
+    );
+    assert_eq!(
+        page.prop("databases.0.users.0.username")
+            .and_then(|value| value.as_str()),
+        Some("delete_user")
+    );
+
+    let stranger = customer().await?;
+    app.post(format!("/database-users/{}/delete", database_user.id))
+        .acting_as(&stranger)
+        .await
+        .assert_forbidden();
+    assert_eq!(
+        DatabaseUser::query()
+            .filter(DatabaseUser::id.eq(database_user.id))
+            .count()
+            .await?,
+        1
+    );
+
+    app.post(format!("/database-users/{}/delete", database_user.id))
+        .acting_as(&user)
+        .await
+        .assert_redirect_to("/databases");
+    assert_eq!(
+        DatabaseUser::query()
+            .filter(DatabaseUser::id.eq(database_user.id))
+            .count()
+            .await?,
+        0
     );
 
     Ok(())
