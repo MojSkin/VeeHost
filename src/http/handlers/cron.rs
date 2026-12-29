@@ -5,7 +5,7 @@ use laravel::validation::InvalidInput;
 use serde::Serialize;
 
 use crate::models::{CronJob, User, Website, WebsitePolicy};
-use crate::support::{access, audit, cron as cron_support, permissions};
+use crate::support::{access, audit, cron as cron_support, permissions, quotas};
 
 #[laravel::input]
 #[validate(authenticated)]
@@ -79,6 +79,9 @@ pub async fn store(
     }
     if !cron_support::valid_command(command) {
         errors.add("command", "The command must be one line and at most 500 characters.");
+    }
+    if errors.is_empty() && quotas::cron_limit_reached(website.id).await? {
+        errors.add("schedule", "The website has reached its cron job limit.");
     }
     if !errors.is_empty() {
         return Err(errors.into());

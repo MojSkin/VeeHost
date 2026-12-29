@@ -33,6 +33,14 @@ type WebsiteRow = {
     upstream_port: number | null;
     node_id: number | null;
     domains: DomainRow[];
+    quota: {
+        max_databases: number;
+        max_processes: number;
+        max_cron_jobs: number;
+        databases: number;
+        processes: number;
+        cron_jobs: number;
+    };
 };
 
 type RuntimeProfile = {
@@ -367,6 +375,77 @@ function documentRootLabel(root: string): string {
                         <p v-if="website.upstream_port" class="mt-1 text-xs">
                             {{ t('Upstream port') }} {{ website.upstream_port }}
                         </p>
+                    </div>
+                </div>
+
+                <div class="border-t border-zinc-100 p-5">
+                    <h3 class="mb-2 text-sm font-semibold">{{ t('Resource quotas') }}</h3>
+                    <p class="mb-3 text-xs text-zinc-500">
+                        {{ t('Limits for databases, processes and cron jobs on this website.') }}
+                    </p>
+                    <div v-if="canManage">
+                        <Form
+                            :action="`/websites/${website.id}/quotas`"
+                            method="post"
+                            class="grid gap-3 sm:grid-cols-4 sm:items-end"
+                            v-slot="{ errors, processing }"
+                        >
+                            <div class="space-y-1">
+                                <label :for="`max-databases-${website.id}`" class="block text-xs font-medium text-zinc-600">
+                                    {{ t('Databases') }} ({{ website.quota.databases }}/{{ website.quota.max_databases }})
+                                </label>
+                                <input
+                                    :id="`max-databases-${website.id}`"
+                                    name="max_databases"
+                                    type="number"
+                                    min="0"
+                                    max="1000"
+                                    :value="website.quota.max_databases"
+                                    class="block w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+                                />
+                                <p v-if="errors.max_databases" class="text-xs text-red-600">{{ errors.max_databases }}</p>
+                            </div>
+                            <div class="space-y-1">
+                                <label :for="`max-processes-${website.id}`" class="block text-xs font-medium text-zinc-600">
+                                    {{ t('Processes') }} ({{ website.quota.processes }}/{{ website.quota.max_processes }})
+                                </label>
+                                <input
+                                    :id="`max-processes-${website.id}`"
+                                    name="max_processes"
+                                    type="number"
+                                    min="0"
+                                    max="1000"
+                                    :value="website.quota.max_processes"
+                                    class="block w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+                                />
+                                <p v-if="errors.max_processes" class="text-xs text-red-600">{{ errors.max_processes }}</p>
+                            </div>
+                            <div class="space-y-1">
+                                <label :for="`max-cron-jobs-${website.id}`" class="block text-xs font-medium text-zinc-600">
+                                    {{ t('Cron jobs') }} ({{ website.quota.cron_jobs }}/{{ website.quota.max_cron_jobs }})
+                                </label>
+                                <input
+                                    :id="`max-cron-jobs-${website.id}`"
+                                    name="max_cron_jobs"
+                                    type="number"
+                                    min="0"
+                                    max="1000"
+                                    :value="website.quota.max_cron_jobs"
+                                    class="block w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+                                />
+                                <p v-if="errors.max_cron_jobs" class="text-xs text-red-600">{{ errors.max_cron_jobs }}</p>
+                            </div>
+                            <div>
+                                <Button type="submit" variant="secondary" :disabled="processing">
+                                    {{ t('Save quotas') }}
+                                </Button>
+                            </div>
+                        </Form>
+                    </div>
+                    <div v-else class="flex flex-wrap gap-4 text-xs text-zinc-600">
+                        <span>{{ t('Databases') }}: {{ website.quota.databases }}/{{ website.quota.max_databases }}</span>
+                        <span>{{ t('Processes') }}: {{ website.quota.processes }}/{{ website.quota.max_processes }}</span>
+                        <span>{{ t('Cron jobs') }}: {{ website.quota.cron_jobs }}/{{ website.quota.max_cron_jobs }}</span>
                     </div>
                 </div>
             </article>

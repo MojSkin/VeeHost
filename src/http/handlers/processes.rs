@@ -1,10 +1,11 @@
 use laravel::inertia::{self, Page, props};
-use laravel::model::update;
+use laravel::model::{create, update};
 use laravel::prelude::*;
+use laravel::validation::InvalidInput;
 use serde::Serialize;
 
-use crate::models::{NodeJob, User, Website};
-use crate::support::{access, audit, hosting, permissions};
+use crate::models::{NodeJob, Process, User, Website};
+use crate::support::{access, audit, hosting, permissions, quotas};
 
 #[laravel::input]
 #[validate(authenticated)]
@@ -38,14 +39,28 @@ pub async fn create(
     }
 
     let command = form.command.trim();
+    let mut errors = InvalidInput::new();
     if command.is_empty() {
-        let mut errors = laravel::validation::InvalidInput::new();
         errors.add("command", "The command field is required.");
+    }
+    if errors.is_empty() && quotas::process_limit_reached(website.id).await? {
+        errors.add("command", "The website has reached its process limit.");
+    }
+    if !errors.is_empty() {
         return Err(errors.into());
     }
 
+    let queued = website.node_id.is_some();
+    let process = create!(Process {
+        website_id: website.id,
+        command,
+        status: if queued { "pending" } else { "created" },
+    })
+    .await?;
+
     hosting::queue_job(&website, "process.create", serde_json::json!({
         "website_id": website.id,
+        "process_id": process.id,
         "command": command,
     }))
     .await?;

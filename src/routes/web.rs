@@ -4,7 +4,7 @@ use laravel::prelude::*;
 
 use crate::http::handlers::{
     admin, admin_roles, admin_tenants, admin_users, audit_logs, auth, cron, dashboard, databases, deployments, domains, files, locale, monitoring, nodes, otp, passwords, processes, security,
-    ssl, translations, two_factor, website_settings, websites, welcome,
+    quotas, ssl, translations, two_factor, website_settings, websites, welcome,
 };
 
 pub fn routes(route: &mut Router) {
@@ -45,6 +45,7 @@ pub fn routes(route: &mut Router) {
         route.post("/websites/{website}/update", websites::update);
         route.post("/websites/{website}/delete", websites::destroy);
         route.post("/websites/{website}/sync", websites::sync);
+        route.post("/websites/{website}/quotas", quotas::update);
         route.post("/websites/{website}/process/create", processes::create);
         route.post("/websites/{website}/process/start", processes::start);
         route.post("/websites/{website}/process/stop", processes::stop);

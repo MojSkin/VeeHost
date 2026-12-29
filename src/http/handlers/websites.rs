@@ -7,7 +7,7 @@ use serde::Serialize;
 use serde_json::json;
 
 use crate::models::{Domain, Node, RuntimeProfile, SslCertificate, User, Website, WebsitePolicy};
-use crate::support::{access, audit, hosting, permissions, web_server};
+use crate::support::{access, audit, hosting, permissions, quotas, web_server};
 
 #[derive(Serialize)]
 pub struct DomainRow {
@@ -19,6 +19,16 @@ pub struct DomainRow {
     pub ssl_certificate_id: Option<u64>,
     pub ssl_status: Option<String>,
     pub ssl_expires_at: Option<Timestamp>,
+}
+
+#[derive(Serialize)]
+pub struct QuotaRow {
+    pub max_databases: i64,
+    pub max_processes: i64,
+    pub max_cron_jobs: i64,
+    pub databases: i64,
+    pub processes: i64,
+    pub cron_jobs: i64,
 }
 
 #[derive(Serialize)]
@@ -35,6 +45,7 @@ pub struct WebsiteRow {
     pub upstream_port: Option<i32>,
     pub node_id: Option<u64>,
     pub domains: Vec<DomainRow>,
+    pub quota: QuotaRow,
 }
 
 fn runtime_label(profile: &RuntimeProfile) -> String {
@@ -95,6 +106,9 @@ pub async fn index(user: Authenticated<User>) -> laravel::Result<Page> {
             });
         }
 
+        let limits = quotas::limits(website.id).await?;
+        let usage = quotas::usage(website.id).await?;
+
         rows.push(WebsiteRow {
             id: website.id,
             name: website.name.clone(),
@@ -108,6 +122,14 @@ pub async fn index(user: Authenticated<User>) -> laravel::Result<Page> {
             upstream_port: website.upstream_port,
             node_id: website.node_id,
             domains: domain_rows,
+            quota: QuotaRow {
+                max_databases: limits.max_databases,
+                max_processes: limits.max_processes,
+                max_cron_jobs: limits.max_cron_jobs,
+                databases: usage.databases,
+                processes: usage.processes,
+                cron_jobs: usage.cron_jobs,
+            },
         });
     }
 
