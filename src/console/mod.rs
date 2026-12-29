@@ -1,4 +1,5 @@
 mod agent_key;
+mod collect_monitoring;
 mod create_admin;
 mod inspire;
 mod node_credentials;
@@ -11,4 +12,5 @@ use laravel::schedule::{self, Schedule};
 fn schedule(schedule: &mut Schedule) {
     schedule.command("inspire").hourly();
     schedule.command("databases:run-backup-schedules").hourly();
+    schedule.command("monitoring:collect").hourly();
 }
