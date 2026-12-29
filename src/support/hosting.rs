@@ -72,13 +72,12 @@ pub async fn ensure_runtime_profiles() -> laravel::Result<()> {
 }
 
 /// Pick the runtime profile that matches a website type and optional PHP version.
-/// Missing profiles are created so website creation also works on databases without seeded profiles.
+/// Only a missing profile for the requested kind is created as a fallback; the full set of
+/// default profiles is expected to be seeded at deployment time.
 pub async fn runtime_for(website_type: &str, php_version: Option<&str>) -> laravel::Result<Option<RuntimeProfile>> {
     let Some(kind) = web_server::runtime_kind_for(website_type) else {
         return Ok(None);
     };
-
-    ensure_runtime_profiles().await?;
 
     let mut query = RuntimeProfile::query().filter(RuntimeProfile::kind.eq(kind) & RuntimeProfile::status.eq("active"));
 
@@ -92,6 +91,17 @@ pub async fn runtime_for(website_type: &str, php_version: Option<&str>) -> larav
         return Ok(Some(profile));
     }
 
+    // Fallback: reuse an existing (possibly inactive) profile of the same kind/version.
+    let mut fallback_query = RuntimeProfile::query().filter(RuntimeProfile::kind.eq(kind));
+    if kind == "php-fpm"
+        && let Some(version) = php_version
+    {
+        fallback_query = fallback_query.filter(RuntimeProfile::version.eq(version));
+    }
+    if let Some(profile) = fallback_query.order_by(RuntimeProfile::id.asc()).first().await? {
+        return Ok(Some(profile));
+    }
+
     if kind == "php-fpm" {
         let version = php_version.unwrap_or("8.3");
         let profile = create!(RuntimeProfile {
@@ -101,6 +111,35 @@ pub async fn runtime_for(website_type: &str, php_version: Option<&str>) -> larav
             status: "active",
             supported: true,
             capabilities: Some("php,laravel".to_owned()),
+        })
+        .await?;
+
+        return Ok(Some(profile));
+    }
+
+    if kind == "none" {
+        let profile = create!(RuntimeProfile {
+            name: "No runtime",
+            kind: "none",
+            version: None::<String>,
+            status: "active",
+            supported: true,
+            capabilities: Some("static".to_owned()),
+        })
+        .await?;
+
+        return Ok(Some(profile));
+    }
+
+    if let Some(default) = RUNTIME_PROFILES.iter().find(|(_, k, _, _)| *k == kind) {
+        let (name, _, version, capabilities) = default;
+        let profile = create!(RuntimeProfile {
+            name: *name,
+            kind,
+            version: *version,
+            status: "active",
+            supported: true,
+            capabilities: Some((*capabilities).to_owned()),
         })
         .await?;
 
