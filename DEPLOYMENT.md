@@ -39,10 +39,12 @@ Store it in `.env` or in the service environment, not in the repository. Rotatin
 ```shell
 laravel migrate --force
 laravel db:seed roles
+laravel db:seed runtime_profiles
 laravel db:seed users
 ```
 
 - `roles` creates the permission catalog, the `admin` and `customer` roles, and the `super_admin` role with every permission.
+- `runtime_profiles` creates the default runtime profiles used when creating websites. Re-running is safe.
 - `users` gives the super administrator account (`mojtaba.meskin@gmail.com`) the `super_admin` role. If the account does not exist, the seeder creates it only when `SUPER_ADMIN_PASSWORD` is set in the environment; otherwise it skips creation. Re-running the seeder is safe and keeps the role attached.
 
 ## Node API behind Nginx with mutual TLS
