@@ -260,6 +260,10 @@ pub async fn store(user: Authenticated<User>, Valid(form): Valid<SaveWebsite>) -
 
     let tenant = hosting::personal_tenant(&user).await?;
 
+    if quotas::website_limit_reached(tenant.id).await? {
+        invalid!(name => "The tenant has reached its website limit.");
+    }
+
     let mut website = create!(Website {
         tenant_id: tenant.id,
         owner_id: Some(user.id),

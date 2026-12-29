@@ -1,6 +1,7 @@
 use laravel::model::{create, update};
 
-use crate::models::{CronJob, Database, Process, WebsiteQuota};
+use crate::models::{CronJob, Database, Process, Website, WebsiteQuota};
+use crate::support::billing;
 
 pub const DEFAULT_MAX_DATABASES: i64 = 5;
 pub const DEFAULT_MAX_PROCESSES: i64 = 5;
@@ -35,20 +36,50 @@ pub fn valid_limit(value: i64) -> bool {
     (0..=MAX_LIMIT).contains(&value)
 }
 
-/// Effective limits for a website. Websites without a row use the defaults.
+/// Effective limits for a website. A website row overrides plan limits; otherwise the\n/// active subscription plan is used, then the defaults.
 pub async fn limits(website_id: u64) -> laravel::Result<QuotaLimits> {
     let row = WebsiteQuota::query()
         .filter(WebsiteQuota::website_id.eq(website_id))
         .first()
         .await?;
 
-    Ok(row
-        .map(|quota| QuotaLimits {
+    if let Some(quota) = row {
+        return Ok(QuotaLimits {
             max_databases: quota.max_databases,
             max_processes: quota.max_processes,
             max_cron_jobs: quota.max_cron_jobs,
-        })
-        .unwrap_or_default())
+        });
+    }
+
+    let mut limits = QuotaLimits::default();
+    if let Some(website) = Website::query()
+        .filter(Website::id.eq(website_id))
+        .first()
+        .await?
+    {
+        if let Some(value) = billing::plan_limit_for_tenant(website.tenant_id, billing::RESOURCE_MAX_DATABASES).await? {
+            limits.max_databases = value;
+        }
+        if let Some(value) = billing::plan_limit_for_tenant(website.tenant_id, billing::RESOURCE_MAX_PROCESSES).await? {
+            limits.max_processes = value;
+        }
+        if let Some(value) = billing::plan_limit_for_tenant(website.tenant_id, billing::RESOURCE_MAX_CRON_JOBS).await? {
+            limits.max_cron_jobs = value;
+        }
+    }
+
+    Ok(limits)
+}
+
+pub async fn website_limit_reached(tenant_id: u64) -> laravel::Result<bool> {
+    let limit = billing::plan_limit_for_tenant(tenant_id, billing::RESOURCE_MAX_WEBSITES)
+        .await?
+        .unwrap_or(billing::DEFAULT_MAX_WEBSITES);
+    let count = Website::query()
+        .filter(Website::tenant_id.eq(tenant_id))
+        .count()
+        .await? as i64;
+    Ok(count >= limit)
 }
 
 /// Create or update the quota row for a website.
