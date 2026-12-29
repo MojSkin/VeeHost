@@ -11,6 +11,7 @@ pub mod files;
 pub mod locale;
 pub mod node_api;
 pub mod nodes;
+pub mod otp;
 pub mod passwords;
 pub mod security;
 pub mod ssl;
