@@ -1,4 +1,5 @@
 mod audit_log;
+mod cron_job;
 mod database;
 mod database_backup;
 mod database_backup_schedule;
@@ -42,6 +43,7 @@ mod website_runtime_setting;
 mod website_web_server_config;
 
 pub use audit_log::AuditLog;
+pub use cron_job::CronJob;
 pub use database::Database;
 pub use database_backup::DatabaseBackup;
 pub use database_backup_schedule::DatabaseBackupSchedule;
