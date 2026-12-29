@@ -5,6 +5,7 @@ pub mod auth;
 pub mod dashboard;
 pub mod databases;
 pub mod domains;
+pub mod files;
 pub mod locale;
 pub mod node_api;
 pub mod nodes;

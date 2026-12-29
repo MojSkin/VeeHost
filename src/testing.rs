@@ -24,6 +24,10 @@ pub fn configure() -> ApplicationBuilder {
             ("SEARCH_ENGINE", "database"),
             ("SESSION_DRIVER", "memory"),
             ("SMS_SENDER", "log"),
+            (
+                "VEEHOST_FILE_MANAGER_ROOT",
+                concat!(env!("CARGO_MANIFEST_DIR"), "/target/test-files"),
+            ),
             ("WORKFLOW_STORE", "memory"),
         ])
         .refresh_database()
