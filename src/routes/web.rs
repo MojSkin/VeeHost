@@ -53,6 +53,10 @@ pub fn routes(route: &mut Router) {
         route.post("/websites/{website}/databases", databases::store);
         route.post("/databases/{database}/delete", databases::destroy);
         route.post("/databases/{database}/users", databases::store_user);
+        route.post(
+            "/database-users/{database_user}/rotate-password",
+            databases::rotate_password,
+        );
         route.post("/databases/{database}/grants", databases::grant);
         route.post("/database-permissions/{permission}/delete", databases::revoke);
         route.get("/websites/{website}/files", files::index);

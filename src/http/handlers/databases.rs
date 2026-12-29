@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use laravel::inertia::{self, Page, props};
-use laravel::model::create;
+use laravel::model::{create, update};
 use laravel::prelude::*;
 use laravel::validation::invalid;
 use serde::Serialize;
@@ -29,6 +29,13 @@ pub struct SaveDatabaseUser {
     password: Option<String>,
     #[validate(max_length(120))]
     host: Option<String>,
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct RotateDatabaseUserPassword {
+    #[serde(alias = "new_password")]
+    password: Option<String>,
 }
 
 #[laravel::input]
@@ -373,6 +380,72 @@ pub async fn store_user(
     .await?;
 
     Ok(Redirect::to("/databases").with("status", format!("Database user {} was created.", username)))
+}
+
+/// Replace a database user's stored password. The new secret is encrypted and never logged or flashed.
+pub async fn rotate_password(
+    user: Authenticated<User>,
+    Params(database_user_id): Params<u64>,
+    Valid(form): Valid<RotateDatabaseUserPassword>,
+) -> laravel::Result<Redirect> {
+    access::authorize(&user, permissions::DATABASES_MANAGE).await?;
+
+    let Some(mut database_user) = DatabaseUser::query()
+        .filter(DatabaseUser::id.eq(database_user_id))
+        .first()
+        .await?
+    else {
+        return Err(laravel::abort(404));
+    };
+
+    if !access::can_access_tenant(&user, database_user.tenant_id).await? {
+        return Err(laravel::abort(403));
+    }
+
+    let Some(database_id) = database_user.database_id else {
+        invalid!(database => "The database user is not linked to a database.");
+    };
+
+    let Some(database) = Database::query()
+        .filter(Database::id.eq(database_id) & Database::tenant_id.eq(database_user.tenant_id))
+        .first()
+        .await?
+    else {
+        return Err(laravel::abort(404));
+    };
+
+    if !engines::supports_server_users(&database.engine) {
+        invalid!(database => "SQLite databases do not support server users.");
+    }
+
+    let password = form.password.as_deref().unwrap_or_default().trim();
+    if password.is_empty() {
+        invalid!(password => "The new password is required.");
+    }
+    if password.len() > 255 || password.chars().any(char::is_control) {
+        invalid!(password => "The password is not valid.");
+    }
+
+    let password_encrypted = laravel::crypt::encrypt_string(password)?;
+    update!(database_user {
+        password_encrypted: Some(password_encrypted.as_str()),
+    })
+    .await?;
+
+    audit::record(
+        Some(&user),
+        "databases.user_password_rotated",
+        &format!(
+            "Rotated password for database user '{}' on database '{}'",
+            database_user.username, database.name
+        ),
+    )
+    .await?;
+
+    Ok(Redirect::to("/databases").with(
+        "status",
+        format!("Password for database user {} was rotated.", database_user.username),
+    ))
 }
 
 pub async fn grant(
