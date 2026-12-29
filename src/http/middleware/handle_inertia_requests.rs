@@ -18,10 +18,16 @@ impl inertia::Middleware for HandleInertiaRequests {
         let dictionary = translations::dictionary(&locale).await?;
         let available = locales::available().await?;
 
+        let direction = available
+            .iter()
+            .find(|item| item.code == locale)
+            .map(|item| item.direction.clone())
+            .unwrap_or_else(|| locales::direction(&locale).to_owned());
+
         Ok(props! {
             name => laravel::config().app.name.clone(),
             locale => &locale,
-            direction => locales::direction(&locale),
+            direction => &direction,
             locales => available,
             translations => dictionary,
             auth => json!({ "user": user, "permissions": permissions }),
