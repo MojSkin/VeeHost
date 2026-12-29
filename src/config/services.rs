@@ -16,3 +16,10 @@ pub struct Agent {
     #[env("AGENT_MTLS_REQUIRED", default = false)]
     pub mtls_required: bool,
 }
+
+#[derive(Debug, Clone, Section)]
+pub struct FileManager {
+    /// Optional local base folder that mirrors `/home/veehost` for development and tests.
+    #[env("VEEHOST_FILE_MANAGER_ROOT")]
+    pub root: Option<String>,
+}

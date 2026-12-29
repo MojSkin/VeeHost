@@ -3,8 +3,8 @@ use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    admin, admin_users, audit_logs, auth, dashboard, databases, domains, locale, nodes, passwords, security, ssl,
-    translations, two_factor, website_settings, websites, welcome,
+    admin, admin_users, audit_logs, auth, dashboard, databases, domains, files, locale, nodes, passwords, security,
+    ssl, translations, two_factor, website_settings, websites, welcome,
 };
 
 pub fn routes(route: &mut Router) {
@@ -54,6 +54,8 @@ pub fn routes(route: &mut Router) {
         route.post("/databases/{database}/users", databases::store_user);
         route.post("/databases/{database}/grants", databases::grant);
         route.post("/database-permissions/{permission}/delete", databases::revoke);
+        route.get("/websites/{website}/files", files::index);
+        route.post("/websites/{website}/files/write", files::write);
         route.post(
             "/websites/{website}/environment-variables",
             website_settings::store_environment_variable,
