@@ -45,6 +45,7 @@ pub fn routes(route: &mut Router) {
         route.post("/websites/{website}/update", websites::update);
         route.post("/websites/{website}/delete", websites::destroy);
         route.post("/websites/{website}/sync", websites::sync);
+        route.post("/websites/{website}/process/create", processes::create);
         route.post("/websites/{website}/process/start", processes::start);
         route.post("/websites/{website}/process/stop", processes::stop);
         route.post("/websites/{website}/process/restart", processes::restart);
