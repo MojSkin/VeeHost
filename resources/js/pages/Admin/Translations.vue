@@ -11,6 +11,7 @@ type LocaleOption = {
     name: string;
     direction: string;
     calendar: string;
+    file_backed: boolean;
 };
 
 type Entry = {
@@ -128,10 +129,19 @@ function prepareSubmit() {
                 <Button type="submit" variant="secondary" :disabled="processing">{{ t('Create language') }}</Button>
             </Form>
 
-            <Form action="/admin/translations/locale/delete" method="post" class="mt-4 border-t border-zinc-200 pt-4" v-slot="{ processing }">
+            <Form
+                v-if="!current?.file_backed"
+                action="/admin/translations/locale/delete"
+                method="post"
+                class="mt-4 border-t border-zinc-200 pt-4"
+                v-slot="{ processing }"
+            >
                 <input type="hidden" name="code" :value="locale" />
                 <Button type="submit" variant="ghost" :disabled="processing">{{ t('Delete language') }}</Button>
             </Form>
+            <p v-else class="mt-4 border-t border-zinc-200 pt-4 text-xs text-zinc-500">
+                {{ t('This language is provided by a file and cannot be deleted.') }}
+            </p>
         </section>
 
         <Form action="/admin/translations/bulk" method="post" v-slot="{ processing }" @submit="prepareSubmit">
