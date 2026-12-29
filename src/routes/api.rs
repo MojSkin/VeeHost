@@ -1,10 +1,14 @@
 use laravel::prelude::*;
 use serde_json::json;
 
-use crate::http::handlers::node_api;
+use crate::http::handlers::{api_v1, node_api};
 
 pub fn routes(route: &mut Router) {
     route.get("/version", async || Json(json!({ "laravel": laravel::VERSION })));
+
+    route.get("/v1/me", api_v1::me);
+    route.get("/v1/websites", api_v1::websites);
+    route.get("/v1/billing", api_v1::billing);
 
     route.post("/node/enroll", node_api::enroll);
     route.post("/node/heartbeat", node_api::heartbeat);

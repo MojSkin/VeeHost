@@ -1,4 +1,5 @@
 pub mod access;
+pub mod api_tokens;
 pub mod audit;
 pub mod backups;
 pub mod billing;

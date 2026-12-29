@@ -3,7 +3,7 @@ use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    admin, admin_billing, admin_roles, admin_tenants, admin_users, audit_logs, auth, backups, billing, cron, dashboard, databases, deployments, domains, files, locale, monitoring, nodes, otp, passwords, processes, security,
+    admin, admin_billing, admin_roles, admin_tenants, admin_users, api_tokens, audit_logs, auth, backups, billing, cron, dashboard, databases, deployments, domains, files, locale, monitoring, nodes, otp, passwords, processes, security,
     quotas, ssl, translations, two_factor, website_logs, website_settings, websites, welcome,
 };
 
@@ -156,6 +156,9 @@ pub fn routes(route: &mut Router) {
         route.post("/admin/translations/remove", translations::destroy);
         route.post("/admin/translations/locale", translations::save_locale);
         route.post("/admin/translations/locale/delete", translations::destroy_locale);
+        route.get("/settings/tokens", api_tokens::index);
+        route.post("/settings/tokens", api_tokens::store);
+        route.post("/settings/tokens/{token}/revoke", api_tokens::revoke);
         route.get("/confirm-password", security::show_confirm_password);
         route
             .post("/confirm-password", security::confirm_password)

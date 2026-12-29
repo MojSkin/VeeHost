@@ -20,6 +20,7 @@ pub const BILLING_VIEW: &str = "billing.view";
 pub const BILLING_MANAGE: &str = "billing.manage";
 
 pub const ADMIN_ROLE: &str = "admin";
+pub const SUPER_ADMIN_ROLE: &str = "super_admin";
 pub const CUSTOMER_ROLE: &str = "customer";
 
 pub struct Definition {

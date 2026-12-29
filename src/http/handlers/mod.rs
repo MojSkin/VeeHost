@@ -3,6 +3,8 @@ pub mod admin_billing;
 pub mod admin_roles;
 pub mod admin_users;
 pub mod admin_tenants;
+pub mod api_tokens;
+pub mod api_v1;
 pub mod audit_logs;
 pub mod auth;
 pub mod backups;
