@@ -3,7 +3,7 @@ import { Form, Link } from '@inertiajs/vue3';
 import { computed } from 'vue';
 
 import Button from '../../components/ui/Button.vue';
-import AppLayout from '../../layouts/AppLayout.vue';
+import PanelLayout from '../../layouts/PanelLayout.vue';
 import { useTranslator } from '../../lib/i18n';
 
 type LocaleOption = {
@@ -28,7 +28,7 @@ const current = computed(() => props.locales.find((option) => option.code === pr
 </script>
 
 <template>
-    <AppLayout :title="t('Translations')">
+    <PanelLayout :title="t('Translations')">
         <header class="mb-6">
             <h1 class="text-2xl font-semibold tracking-tight">{{ t('Translations') }}</h1>
             <p class="mt-2 max-w-2xl text-sm text-zinc-600">
@@ -109,5 +109,5 @@ const current = computed(() => props.locales.find((option) => option.code === pr
                 </li>
             </ul>
         </div>
-    </AppLayout>
+    </PanelLayout>
 </template>

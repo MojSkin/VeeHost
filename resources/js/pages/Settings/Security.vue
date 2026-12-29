@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import { Form, usePage } from '@inertiajs/vue3';
+import { Form } from '@inertiajs/vue3';
 
 import Button from '../../components/ui/Button.vue';
 import Input from '../../components/ui/Input.vue';
-import AppLayout from '../../layouts/AppLayout.vue';
+import PanelLayout from '../../layouts/PanelLayout.vue';
 import { useTranslator } from '../../lib/i18n';
-import type { SharedProps } from '../../types';
 
 type Setup = {
     qrCode: string;
@@ -19,25 +18,16 @@ defineProps<{
 }>();
 
 const t = useTranslator();
-const { status } = usePage<SharedProps>().props;
 </script>
 
 <template>
-    <AppLayout :title="t('Security')">
+    <PanelLayout :title="t('Security')">
         <header class="mb-8">
             <h1 class="text-2xl font-semibold tracking-tight">{{ t('Security') }}</h1>
             <p class="mt-2 max-w-2xl text-sm text-zinc-600">
                 {{ t('Protect your account with a strong password and two-factor authentication.') }}
             </p>
         </header>
-
-        <div
-            v-if="status"
-            role="status"
-            class="mb-6 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800"
-        >
-            {{ status }}
-        </div>
 
         <div class="space-y-6">
             <section class="rounded-xl border border-zinc-200 bg-white p-6 shadow-xs">
@@ -208,5 +198,5 @@ const { status } = usePage<SharedProps>().props;
                 </Form>
             </section>
         </div>
-    </AppLayout>
+    </PanelLayout>
 </template>
