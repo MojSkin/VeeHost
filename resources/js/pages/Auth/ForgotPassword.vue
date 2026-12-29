@@ -31,7 +31,6 @@ const { status } = usePage<SharedProps>().props;
                 :label="t('Email address')"
                 autocomplete="email"
                 placeholder="you@example.com"
-                required
                 autofocus
                 :error="errors.email"
             />

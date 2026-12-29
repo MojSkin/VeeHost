@@ -27,7 +27,6 @@ const recovery = ref(false);
                 :inputmode="recovery ? 'text' : 'numeric'"
                 autocomplete="one-time-code"
                 :label="recovery ? t('Recovery code') : t('Authentication code')"
-                required
                 autofocus
                 :error="errors.code"
             />

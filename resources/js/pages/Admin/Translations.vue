@@ -9,6 +9,8 @@ import { useTranslator } from '../../lib/i18n';
 type LocaleOption = {
     code: string;
     name: string;
+    direction: string;
+    calendar: string;
 };
 
 type Entry = {
@@ -59,6 +61,68 @@ const current = computed(() => props.locales.find((option) => option.code === pr
         <p class="mb-4 text-sm text-zinc-600">
             {{ t('Editing :language (:code)', { language: current?.name ?? locale, code: locale }) }}
         </p>
+
+        <section class="mb-6 rounded-xl border border-zinc-200 bg-white p-4 shadow-xs">
+            <h2 class="mb-3 text-sm font-semibold text-zinc-900">{{ t('Language settings') }}</h2>
+            <Form action="/admin/translations/locale" method="post" class="grid gap-3 md:grid-cols-4 md:items-end" v-slot="{ errors, processing }">
+                <input type="hidden" name="code" :value="locale" />
+                <label class="text-sm">
+                    <span class="mb-1 block text-xs font-medium text-zinc-600">{{ t('Name') }}</span>
+                    <input name="name" type="text" :value="current?.name ?? locale" class="block w-full rounded-lg border border-zinc-300 px-3 py-1.5 text-sm" />
+                    <p v-if="errors.name" class="mt-1 text-sm text-red-600">{{ errors.name }}</p>
+                </label>
+                <label class="text-sm">
+                    <span class="mb-1 block text-xs font-medium text-zinc-600">{{ t('Calendar') }}</span>
+                    <select name="calendar" :value="current?.calendar ?? 'gregorian'" class="block w-full rounded-lg border border-zinc-300 px-3 py-1.5 text-sm">
+                        <option value="gregorian">{{ t('Gregorian') }}</option>
+                        <option value="jalali">{{ t('Jalali') }}</option>
+                    </select>
+                    <p v-if="errors.calendar" class="mt-1 text-sm text-red-600">{{ errors.calendar }}</p>
+                </label>
+                <label class="text-sm">
+                    <span class="mb-1 block text-xs font-medium text-zinc-600">{{ t('Direction') }}</span>
+                    <select name="direction" :value="current?.direction ?? 'ltr'" class="block w-full rounded-lg border border-zinc-300 px-3 py-1.5 text-sm">
+                        <option value="ltr">{{ t('LTR') }}</option>
+                        <option value="rtl">{{ t('RTL') }}</option>
+                    </select>
+                    <p v-if="errors.direction" class="mt-1 text-sm text-red-600">{{ errors.direction }}</p>
+                </label>
+                <Button type="submit" variant="secondary" :disabled="processing">{{ t('Save language') }}</Button>
+            </Form>
+
+            <Form action="/admin/translations/locale" method="post" class="mt-4 grid gap-3 border-t border-zinc-200 pt-4 md:grid-cols-5 md:items-end" v-slot="{ errors, processing }">
+                <label class="text-sm">
+                    <span class="mb-1 block text-xs font-medium text-zinc-600">{{ t('New language code') }}</span>
+                    <input name="code" type="text" class="block w-full rounded-lg border border-zinc-300 px-3 py-1.5 text-sm" />
+                    <p v-if="errors.code" class="mt-1 text-sm text-red-600">{{ errors.code }}</p>
+                </label>
+                <label class="text-sm">
+                    <span class="mb-1 block text-xs font-medium text-zinc-600">{{ t('Name') }}</span>
+                    <input name="name" type="text" class="block w-full rounded-lg border border-zinc-300 px-3 py-1.5 text-sm" />
+                    <p v-if="errors.name" class="mt-1 text-sm text-red-600">{{ errors.name }}</p>
+                </label>
+                <label class="text-sm">
+                    <span class="mb-1 block text-xs font-medium text-zinc-600">{{ t('Calendar') }}</span>
+                    <select name="calendar" class="block w-full rounded-lg border border-zinc-300 px-3 py-1.5 text-sm">
+                        <option value="gregorian">{{ t('Gregorian') }}</option>
+                        <option value="jalali">{{ t('Jalali') }}</option>
+                    </select>
+                </label>
+                <label class="text-sm">
+                    <span class="mb-1 block text-xs font-medium text-zinc-600">{{ t('Direction') }}</span>
+                    <select name="direction" class="block w-full rounded-lg border border-zinc-300 px-3 py-1.5 text-sm">
+                        <option value="ltr">{{ t('LTR') }}</option>
+                        <option value="rtl">{{ t('RTL') }}</option>
+                    </select>
+                </label>
+                <Button type="submit" variant="secondary" :disabled="processing">{{ t('Create language') }}</Button>
+            </Form>
+
+            <Form action="/admin/translations/locale/delete" method="post" class="mt-4 border-t border-zinc-200 pt-4" v-slot="{ processing }">
+                <input type="hidden" name="code" :value="locale" />
+                <Button type="submit" variant="ghost" :disabled="processing">{{ t('Delete language') }}</Button>
+            </Form>
+        </section>
 
         <div class="overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-xs">
             <ul class="divide-y divide-zinc-200">

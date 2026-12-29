@@ -116,7 +116,6 @@ function formatSize(size: number | null): string {
                         name="name"
                         type="text"
                         placeholder="app_db"
-                        required
                         class="block w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
                     />
                     <p v-if="errors.name" class="text-sm text-red-600">{{ errors.name }}</p>
@@ -255,7 +254,6 @@ function formatSize(size: number | null): string {
                                                 name="password"
                                                 type="password"
                                                 autocomplete="new-password"
-                                                required
                                                 class="block w-full rounded-lg border border-zinc-300 px-3 py-1.5 text-sm"
                                             />
                                             <p v-if="errors.password" class="text-sm text-red-600">
@@ -288,7 +286,6 @@ function formatSize(size: number | null): string {
                                         :id="`username-${database.id}`"
                                         name="username"
                                         type="text"
-                                        required
                                         class="block w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
                                     />
                                     <p v-if="errors.username" class="text-sm text-red-600">{{ errors.username }}</p>

@@ -10,7 +10,8 @@ use crate::models::Translation;
 pub struct Locale {
     pub code: String,
     pub name: String,
-    pub direction: &'static str,
+    pub direction: String,
+    pub calendar: String,
 }
 
 pub struct Definition {
@@ -33,26 +34,45 @@ pub fn direction(code: &str) -> &'static str {
 /// a `language_name` entry. Database locales work the same way through the translations table.
 pub async fn available() -> laravel::Result<Vec<Locale>> {
     let mut codes: BTreeMap<String, String> = file_locales();
-
     let rows = Translation::query().get().await?;
+
     let names: BTreeMap<String, String> = rows
         .iter()
         .filter(|row| row.key == "language_name")
         .map(|row| (row.locale.clone(), row.value.clone()))
         .collect();
+    let directions: BTreeMap<String, String> = rows
+        .iter()
+        .filter(|row| row.key == "direction")
+        .map(|row| (row.locale.clone(), row.value.clone()))
+        .collect();
+    let calendars: BTreeMap<String, String> = rows
+        .iter()
+        .filter(|row| row.key == "calendar")
+        .map(|row| (row.locale.clone(), row.value.clone()))
+        .collect();
 
-    for row in rows {
+    for row in &rows {
         codes
-            .entry(row.locale)
+            .entry(row.locale.clone())
             .or_insert_with_key(|code| names.get(code).cloned().unwrap_or_else(|| code.clone()));
     }
 
     Ok(codes
         .into_iter()
         .map(|(code, name)| Locale {
-            direction: direction(&code),
-            code,
-            name,
+            direction: directions
+                .get(&code)
+                .cloned()
+                .filter(|value| value == "rtl" || value == "ltr")
+                .unwrap_or_else(|| direction(&code).to_owned()),
+            calendar: calendars
+                .get(&code)
+                .cloned()
+                .filter(|value| value == "jalali" || value == "gregorian")
+                .unwrap_or_else(|| "gregorian".to_owned()),
+            code: code.clone(),
+            name: names.get(&code).cloned().unwrap_or(name),
         })
         .collect())
 }

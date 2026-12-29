@@ -93,6 +93,8 @@ pub fn routes(route: &mut Router) {
         route.get("/admin/translations", translations::index);
         route.post("/admin/translations", translations::store);
         route.post("/admin/translations/remove", translations::destroy);
+        route.post("/admin/translations/locale", translations::save_locale);
+        route.post("/admin/translations/locale/delete", translations::destroy_locale);
         route.get("/confirm-password", security::show_confirm_password);
         route
             .post("/confirm-password", security::confirm_password)

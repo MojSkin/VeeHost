@@ -106,7 +106,6 @@ function documentRootLabel(root: string): string {
                         id="name"
                         name="name"
                         type="text"
-                        required
                         class="block w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
                     />
                     <p v-if="errors.name" class="text-sm text-red-600">{{ errors.name }}</p>
@@ -135,7 +134,6 @@ function documentRootLabel(root: string): string {
                         value="public"
                         list="document-root-presets"
                         placeholder="public"
-                        required
                         class="block w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
                     />
                     <datalist id="document-root-presets">
@@ -319,7 +317,6 @@ function documentRootLabel(root: string): string {
                                     name="name"
                                     type="text"
                                     placeholder="example.com"
-                                    required
                                     class="block w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
                                 />
                                 <p v-if="errors.name" class="text-sm text-red-600">{{ errors.name }}</p>
