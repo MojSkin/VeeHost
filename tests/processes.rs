@@ -43,6 +43,26 @@ async fn site_with_node(user: &User) -> laravel::Result<Website> {
 }
 
 #[laravel::test]
+async fn process_create_queues_a_job(app: Application) -> laravel::Result<()> {
+    let user = admin().await?;
+    let website = site_with_node(&user).await?;
+
+    app.post(format!("/websites/{}/process/create", website.id))
+        .acting_as(&user)
+        .form([("command", "node server.js")])
+        .await
+        .assert_redirect_to("/websites");
+
+    let jobs = NodeJob::query()
+        .filter(NodeJob::node_id.eq(website.node_id.unwrap()))
+        .get()
+        .await?;
+    assert!(jobs.iter().any(|j| j.kind == "process.create"));
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn process_start_queues_a_job(app: Application) -> laravel::Result<()> {
     let user = admin().await?;
     let website = site_with_node(&user).await?;

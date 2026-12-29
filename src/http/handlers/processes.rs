@@ -6,6 +6,13 @@ use serde::Serialize;
 use crate::models::{NodeJob, User, Website};
 use crate::support::{access, audit, hosting, permissions};
 
+#[laravel::input]
+#[validate(authenticated)]
+pub struct CreateProcessForm {
+    #[validate(required, max_length(500))]
+    pub command: String,
+}
+
 #[derive(Serialize)]
 pub struct ProcessLogRow {
     pub id: u64,
@@ -13,6 +20,40 @@ pub struct ProcessLogRow {
     pub status: String,
     pub output: Option<String>,
     pub error: Option<String>,
+}
+
+pub async fn create(
+    user: Authenticated<User>,
+    Params(website_id): Params<u64>,
+    Valid(form): Valid<CreateProcessForm>,
+) -> laravel::Result<Redirect> {
+    access::authorize(&user, permissions::WEBSITES_MANAGE).await?;
+
+    let Some(mut website) = Website::query().filter(Website::id.eq(website_id)).first().await? else {
+        return Err(laravel::abort(404));
+    };
+
+    if !crate::models::WebsitePolicy::manage(&user, &website).await? {
+        return Err(laravel::abort(403));
+    }
+
+    let command = form.command.trim();
+    if command.is_empty() {
+        let mut errors = laravel::validation::InvalidInput::new();
+        errors.add("command", "The command field is required.");
+        return Err(errors.into());
+    }
+
+    hosting::queue_job(&website, "process.create", serde_json::json!({
+        "website_id": website.id,
+        "command": command,
+    }))
+    .await?;
+    update!(website { status: "created" }).await?;
+
+    audit::record(Some(&user), "processes.created", &format!("Created process for '{}'", website.name)).await?;
+
+    Ok(Redirect::to("/websites").with("status", format!("Process for {} was created.", website.name)))
 }
 
 pub async fn start(user: Authenticated<User>, Params(website_id): Params<u64>) -> laravel::Result<Redirect> {

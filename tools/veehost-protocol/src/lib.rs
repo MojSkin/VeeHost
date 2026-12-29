@@ -36,6 +36,7 @@ pub const JOB_KINDS: &[&str] = &[
     "database_grant.add",
     "database_grant.revoke",
     "database_sqlite.create",
+    "process.create",
     "process.start",
     "process.stop",
     "process.restart",
