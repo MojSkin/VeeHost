@@ -2,7 +2,10 @@ use laravel::auth::policy;
 use laravel::model::{Faker, HasMany, IntoCreate, create, factory, model};
 use laravel::time::Timestamp;
 
-use crate::models::{Domain, User};
+use crate::models::{
+    Domain, User, WebsiteDeployment, WebsiteEnvironment, WebsiteEnvironmentVariable, WebsiteHealthCheck, WebsiteLog,
+    WebsiteRelease, WebsiteRuntimeSetting,
+};
 use crate::support::{access, permissions};
 
 #[model]
@@ -25,6 +28,20 @@ pub struct Website {
 
     #[has_many]
     pub domains: HasMany<Domain>,
+    #[has_many]
+    pub environments: HasMany<WebsiteEnvironment>,
+    #[has_many]
+    pub runtime_settings: HasMany<WebsiteRuntimeSetting>,
+    #[has_many]
+    pub environment_variables: HasMany<WebsiteEnvironmentVariable>,
+    #[has_many]
+    pub releases: HasMany<WebsiteRelease>,
+    #[has_many]
+    pub deployments: HasMany<WebsiteDeployment>,
+    #[has_many]
+    pub health_checks: HasMany<WebsiteHealthCheck>,
+    #[has_many]
+    pub logs: HasMany<WebsiteLog>,
 }
 
 pub struct WebsitePolicy;
