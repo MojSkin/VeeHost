@@ -1,6 +1,11 @@
+use std::collections::HashMap;
+
+use laravel::inertia::{self, Page, props};
 use laravel::model::create;
 use laravel::prelude::*;
 use laravel::validation::invalid;
+use serde::Serialize;
+use serde_json::json;
 
 use crate::models::{Database, DatabaseConnection, DatabasePermission, DatabaseUser, User, Website, WebsitePolicy};
 use crate::support::{access, audit, databases as engines, permissions};
@@ -32,6 +37,144 @@ pub struct SaveGrant {
     database_user_id: u64,
     #[validate(required, max_length(40))]
     privilege: String,
+}
+
+#[derive(Serialize)]
+pub struct DatabaseUserRow {
+    pub id: u64,
+    pub username: String,
+    pub host: String,
+    pub status: String,
+}
+
+#[derive(Serialize)]
+pub struct GrantRow {
+    pub id: u64,
+    pub database_user_id: u64,
+    pub username: String,
+    pub privilege: String,
+}
+
+#[derive(Serialize)]
+pub struct DatabaseRow {
+    pub id: u64,
+    pub name: String,
+    pub engine: String,
+    pub engine_label: String,
+    pub charset: Option<String>,
+    pub path: Option<String>,
+    pub status: String,
+    pub size_bytes: Option<i64>,
+    pub website_id: Option<u64>,
+    pub website_name: Option<String>,
+    pub host: Option<String>,
+    pub port: Option<i32>,
+    pub supports_users: bool,
+    pub users: Vec<DatabaseUserRow>,
+    pub grants: Vec<GrantRow>,
+}
+
+/// List databases, their users and grants for the websites the user can access.
+pub async fn index(user: Authenticated<User>) -> laravel::Result<Page> {
+    access::authorize(&user, permissions::DATABASES_MANAGE).await?;
+
+    let all_websites = Website::query().order_by(Website::name.asc()).get().await?;
+    let mut websites = Vec::new();
+    let mut website_names: HashMap<u64, String> = HashMap::new();
+    for website in all_websites {
+        if !access::can_access_tenant(&user, website.tenant_id).await? {
+            continue;
+        }
+        website_names.insert(website.id, website.name.clone());
+        websites.push(website);
+    }
+
+    let databases = Database::query().order_by(Database::id.desc()).get().await?;
+    let mut rows = Vec::new();
+    for database in databases {
+        if !access::can_access_tenant(&user, database.tenant_id).await? {
+            continue;
+        }
+
+        let connection = DatabaseConnection::query()
+            .filter(DatabaseConnection::database_id.eq(database.id))
+            .order_by(DatabaseConnection::id.desc())
+            .first()
+            .await?;
+
+        let users = DatabaseUser::query()
+            .filter(DatabaseUser::database_id.eq(database.id) & DatabaseUser::tenant_id.eq(database.tenant_id))
+            .order_by(DatabaseUser::id.asc())
+            .get()
+            .await?;
+        let user_rows: Vec<DatabaseUserRow> = users
+            .iter()
+            .map(|user| DatabaseUserRow {
+                id: user.id,
+                username: user.username.clone(),
+                host: user.host.clone(),
+                status: user.status.clone(),
+            })
+            .collect();
+
+        let permissions = DatabasePermission::query()
+            .filter(DatabasePermission::database_id.eq(database.id))
+            .order_by(DatabasePermission::id.asc())
+            .get()
+            .await?;
+        let mut grants = Vec::with_capacity(permissions.len());
+        for permission in permissions {
+            let username = DatabaseUser::query()
+                .filter(
+                    DatabaseUser::id.eq(permission.database_user_id) & DatabaseUser::tenant_id.eq(database.tenant_id),
+                )
+                .first()
+                .await?
+                .map(|user| user.username)
+                .unwrap_or_else(|| "unknown".to_owned());
+
+            grants.push(GrantRow {
+                id: permission.id,
+                database_user_id: permission.database_user_id,
+                username,
+                privilege: permission.privilege,
+            });
+        }
+
+        rows.push(DatabaseRow {
+            id: database.id,
+            name: database.name.clone(),
+            engine: database.engine.clone(),
+            engine_label: engines::engine_label(&database.engine).to_owned(),
+            charset: database.charset.clone(),
+            path: database.path.clone(),
+            status: database.status.clone(),
+            size_bytes: database.size_bytes,
+            website_id: database.website_id,
+            website_name: database.website_id.and_then(|id| website_names.get(&id).cloned()),
+            host: connection.as_ref().and_then(|row| row.host.clone()),
+            port: connection.as_ref().and_then(|row| row.port),
+            supports_users: engines::supports_server_users(&database.engine),
+            users: user_rows,
+            grants,
+        });
+    }
+
+    let website_options: Vec<serde_json::Value> = websites
+        .iter()
+        .map(|website| json!({ "id": website.id, "name": website.name, "slug": website.slug }))
+        .collect();
+
+    Ok(inertia::render(
+        "Databases/Index",
+        props! {
+            databases => rows,
+            websites => website_options,
+            engines => engines::ENGINES,
+            privileges => engines::PRIVILEGES,
+            canManage => access::has_permission(&user, permissions::DATABASES_MANAGE).await?,
+        },
+    ))
 }
 
 async fn managed_database(user: &User, database_id: u64) -> laravel::Result<Database> {
@@ -133,7 +276,7 @@ pub async fn store(
     )
     .await?;
 
-    Ok(Redirect::to("/websites").with(
+    Ok(Redirect::to("/databases").with(
         "status",
         format!("{} database {} was created.", engines::engine_label(engine), name),
     ))
@@ -152,7 +295,7 @@ pub async fn destroy(user: Authenticated<User>, Params(database_id): Params<u64>
     )
     .await?;
 
-    Ok(Redirect::to("/websites").with(
+    Ok(Redirect::to("/databases").with(
         "status",
         format!("{} database {} was deleted.", engines::engine_label(&engine), name),
     ))
@@ -229,7 +372,7 @@ pub async fn store_user(
     )
     .await?;
 
-    Ok(Redirect::to("/websites").with("status", format!("Database user {} was created.", username)))
+    Ok(Redirect::to("/databases").with("status", format!("Database user {} was created.", username)))
 }
 
 pub async fn grant(
@@ -290,7 +433,7 @@ pub async fn grant(
     )
     .await?;
 
-    Ok(Redirect::to("/websites").with(
+    Ok(Redirect::to("/databases").with(
         "status",
         format!("Grant {} was added for {}.", privilege, database_user.username),
     ))
@@ -318,5 +461,5 @@ pub async fn revoke(user: Authenticated<User>, Params(permission_id): Params<u64
     )
     .await?;
 
-    Ok(Redirect::to("/websites").with("status", format!("Grant {} was revoked.", privilege)))
+    Ok(Redirect::to("/databases").with("status", format!("Grant {} was revoked.", privilege)))
 }

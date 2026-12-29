@@ -58,7 +58,7 @@ async fn databases_are_created_for_postgresql_mysql_and_sqlite_with_defaults(app
         .acting_as(&user)
         .form([("name", "App_DB"), ("engine", "Postgres")])
         .await
-        .assert_redirect_to("/websites");
+        .assert_redirect_to("/databases");
 
     let postgres = Database::query()
         .filter(Database::name.eq("app_db"))
@@ -83,7 +83,7 @@ async fn databases_are_created_for_postgresql_mysql_and_sqlite_with_defaults(app
         .acting_as(&user)
         .form([("name", "shop"), ("engine", "mysql")])
         .await
-        .assert_redirect_to("/websites");
+        .assert_redirect_to("/databases");
 
     let mysql = Database::query()
         .filter(Database::name.eq("shop"))
@@ -101,7 +101,7 @@ async fn databases_are_created_for_postgresql_mysql_and_sqlite_with_defaults(app
         .acting_as(&user)
         .form([("name", "local"), ("engine", "sqlite")])
         .await
-        .assert_redirect_to("/websites");
+        .assert_redirect_to("/databases");
 
     let sqlite = Database::query()
         .filter(Database::name.eq("local"))
@@ -175,7 +175,7 @@ async fn database_validation_rejects_bad_names_engines_charsets_and_duplicates(
         .acting_as(&user)
         .form([("name", "app"), ("engine", "postgresql")])
         .await
-        .assert_redirect_to("/websites");
+        .assert_redirect_to("/databases");
 
     app.post(&url)
         .acting_as(&user)
@@ -198,7 +198,7 @@ async fn database_users_are_encrypted_and_grants_can_be_added_and_revoked(app: A
         .acting_as(&user)
         .form([("name", "app"), ("engine", "postgresql")])
         .await
-        .assert_redirect_to("/websites");
+        .assert_redirect_to("/databases");
 
     let database = Database::query()
         .filter(Database::name.eq("app"))
@@ -209,7 +209,7 @@ async fn database_users_are_encrypted_and_grants_can_be_added_and_revoked(app: A
         .acting_as(&user)
         .form([("username", "App_User"), ("password", "s3cret!pass")])
         .await
-        .assert_redirect_to("/websites");
+        .assert_redirect_to("/databases");
 
     let database_user = DatabaseUser::query()
         .filter(DatabaseUser::database_id.eq(database.id))
@@ -253,7 +253,7 @@ async fn database_users_are_encrypted_and_grants_can_be_added_and_revoked(app: A
         .acting_as(&user)
         .form([("database_user_id", database_user_id.as_str()), ("privilege", "READ")])
         .await
-        .assert_redirect_to("/websites");
+        .assert_redirect_to("/databases");
 
     let permission = DatabasePermission::query()
         .filter(
@@ -287,7 +287,7 @@ async fn database_users_are_encrypted_and_grants_can_be_added_and_revoked(app: A
         .acting_as(&other)
         .form([("name", "app"), ("engine", "postgresql")])
         .await
-        .assert_redirect_to("/websites");
+        .assert_redirect_to("/databases");
     let other_database = Database::query()
         .filter(Database::tenant_id.eq(other_website.tenant_id) & Database::name.eq("app"))
         .first_or_fail()
@@ -296,7 +296,7 @@ async fn database_users_are_encrypted_and_grants_can_be_added_and_revoked(app: A
         .acting_as(&other)
         .form([("username", "other_user")])
         .await
-        .assert_redirect_to("/websites");
+        .assert_redirect_to("/databases");
     let other_user = DatabaseUser::query()
         .filter(DatabaseUser::database_id.eq(other_database.id))
         .first_or_fail()
@@ -312,7 +312,7 @@ async fn database_users_are_encrypted_and_grants_can_be_added_and_revoked(app: A
     app.post(format!("/database-permissions/{}/delete", permission.id))
         .acting_as(&user)
         .await
-        .assert_redirect_to("/websites");
+        .assert_redirect_to("/databases");
     assert_eq!(
         DatabasePermission::query()
             .filter(DatabasePermission::database_id.eq(database.id))
@@ -324,7 +324,7 @@ async fn database_users_are_encrypted_and_grants_can_be_added_and_revoked(app: A
     app.post(format!("/databases/{}/delete", database.id))
         .acting_as(&user)
         .await
-        .assert_redirect_to("/websites");
+        .assert_redirect_to("/databases");
     assert_eq!(
         DatabaseUser::query()
             .filter(DatabaseUser::database_id.eq(database.id))
@@ -352,7 +352,7 @@ async fn sqlite_databases_reject_server_users_and_grants(app: Application) -> la
         .acting_as(&user)
         .form([("name", "local"), ("engine", "sqlite")])
         .await
-        .assert_redirect_to("/websites");
+        .assert_redirect_to("/databases");
 
     let database = Database::query()
         .filter(Database::name.eq("local"))
@@ -389,7 +389,7 @@ async fn other_customers_cannot_manage_databases(app: Application) -> laravel::R
         .acting_as(&owner)
         .form([("name", "private"), ("engine", "postgresql")])
         .await
-        .assert_redirect_to("/websites");
+        .assert_redirect_to("/databases");
 
     let database = Database::query()
         .filter(Database::name.eq("private"))
@@ -399,7 +399,7 @@ async fn other_customers_cannot_manage_databases(app: Application) -> laravel::R
         .acting_as(&owner)
         .form([("username", "private_user")])
         .await
-        .assert_redirect_to("/websites");
+        .assert_redirect_to("/databases");
     let database_user = DatabaseUser::query()
         .filter(DatabaseUser::database_id.eq(database.id))
         .first_or_fail()
@@ -409,7 +409,7 @@ async fn other_customers_cannot_manage_databases(app: Application) -> laravel::R
         .acting_as(&owner)
         .form([("database_user_id", database_user_id.as_str()), ("privilege", "all")])
         .await
-        .assert_redirect_to("/websites");
+        .assert_redirect_to("/databases");
     let permission = DatabasePermission::query()
         .filter(DatabasePermission::database_id.eq(database.id))
         .first_or_fail()
