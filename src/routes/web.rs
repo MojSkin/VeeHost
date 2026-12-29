@@ -3,7 +3,7 @@ use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    admin, admin_roles, admin_tenants, admin_users, audit_logs, auth, dashboard, databases, deployments, domains, files, locale, nodes, otp, passwords, security,
+    admin, admin_roles, admin_tenants, admin_users, audit_logs, auth, dashboard, databases, deployments, domains, files, locale, nodes, otp, passwords, processes, security,
     ssl, translations, two_factor, website_settings, websites, welcome,
 };
 
@@ -45,6 +45,10 @@ pub fn routes(route: &mut Router) {
         route.post("/websites/{website}/update", websites::update);
         route.post("/websites/{website}/delete", websites::destroy);
         route.post("/websites/{website}/sync", websites::sync);
+        route.post("/websites/{website}/process/start", processes::start);
+        route.post("/websites/{website}/process/stop", processes::stop);
+        route.post("/websites/{website}/process/restart", processes::restart);
+        route.get("/websites/{website}/process/logs", processes::logs);
         route.get("/websites/{website}/releases", deployments::index);
         route.post("/websites/{website}/deploy/zip", deployments::deploy_zip);
         route.post("/websites/{website}/deploy/git", deployments::deploy_git);

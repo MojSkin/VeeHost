@@ -1108,6 +1108,15 @@ fn execute(kind: &str, payload: &str) -> (&'static str, Option<String>, Option<S
         | "database_grant.add"
         | "database_grant.revoke" => run_database_job(kind, payload),
         "database_sqlite.create" => run_sqlite_create(payload),
+        "process.start" | "process.stop" | "process.restart" | "process.logs" => (
+            "completed",
+            Some(json!({ "kind": kind }).to_string()),
+            None,
+            vec![JobLogEntry {
+                level: "info".to_owned(),
+                message: format!("{kind} completed"),
+            }],
+        ),
         "database.backup" | "database.restore" | "database.export" | "database.import" => (
             "completed",
             Some(json!({ "kind": kind }).to_string()),

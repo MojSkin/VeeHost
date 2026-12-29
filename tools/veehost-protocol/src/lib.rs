@@ -36,6 +36,10 @@ pub const JOB_KINDS: &[&str] = &[
     "database_grant.add",
     "database_grant.revoke",
     "database_sqlite.create",
+    "process.start",
+    "process.stop",
+    "process.restart",
+    "process.logs",
 ];
 
 /// Default heartbeat interval in seconds.
