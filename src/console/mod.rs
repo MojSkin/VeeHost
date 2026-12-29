@@ -5,6 +5,7 @@ mod inspire;
 mod node_credentials;
 mod register_node;
 mod run_backup_schedules;
+mod run_ssl_renewals;
 
 use laravel::schedule::{self, Schedule};
 
@@ -13,4 +14,5 @@ fn schedule(schedule: &mut Schedule) {
     schedule.command("inspire").hourly();
     schedule.command("databases:run-backup-schedules").hourly();
     schedule.command("monitoring:collect").hourly();
+    schedule.command("ssl:renew-due").hourly();
 }

@@ -556,6 +556,81 @@ where
     }
 }
 
+/// Validate the certificate files and reload the web server to deploy a renewed certificate.
+fn run_ssl_deploy_with<F>(
+    payload: &str,
+    cert_root: &Path,
+    nginx_binary: &str,
+    reload: F,
+) -> (&'static str, Option<String>, Option<String>, Vec<JobLogEntry>)
+where
+    F: FnOnce(&str) -> Result<(bool, String, String), String>,
+{
+    let parsed: SslPayload = match serde_json::from_str(payload) {
+        Ok(value) => value,
+        Err(_) => return failed("The SSL deploy payload is not valid.".to_owned()),
+    };
+
+    let domain = parsed.domain.trim().to_ascii_lowercase();
+    if !valid_ssl_domain(&domain) {
+        return failed("The SSL domain is not valid.".to_owned());
+    }
+
+    let domain_dir = cert_root.join(&domain);
+    let fullchain = domain_dir.join("fullchain.pem");
+    let privkey = domain_dir.join("privkey.pem");
+    if !fullchain.is_file() || !privkey.is_file() {
+        return failed(format!("The certificate files for {domain} are not available."));
+    }
+
+    match reload(nginx_binary) {
+        Ok((true, stdout, _stderr)) => {
+            let detail: String = stdout.trim().chars().take(2048).collect();
+            (
+                "completed",
+                Some(json!({ "domain": domain, "kind": "ssl.deploy", "detail": detail }).to_string()),
+                None,
+                vec![JobLogEntry {
+                    level: "info".to_owned(),
+                    message: format!("ssl.deploy completed for {domain}"),
+                }],
+            )
+        }
+        Ok((false, _stdout, stderr)) => {
+            let detail: String = stderr.trim().chars().take(2048).collect();
+            failed(format!("The web server reload failed: {detail}"))
+        }
+        Err(error) => failed(format!("Could not reload the web server: {error}")),
+    }
+}
+
+fn run_ssl_deploy(payload: &str) -> (&'static str, Option<String>, Option<String>, Vec<JobLogEntry>) {
+    let root = std::env::var("VEEHOST_LETSENCRYPT_DIR")
+        .ok()
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "/etc/letsencrypt/live".to_owned());
+    let nginx = std::env::var("VEEHOST_NGINX_BIN")
+        .ok()
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "nginx".to_owned());
+
+    run_ssl_deploy_with(payload, Path::new(&root), &nginx, |binary| {
+        Command::new(binary)
+            .args(["-s", "reload"])
+            .output()
+            .map(|output| {
+                (
+                    output.status.success(),
+                    String::from_utf8_lossy(&output.stdout).into_owned(),
+                    String::from_utf8_lossy(&output.stderr).into_owned(),
+                )
+            })
+            .map_err(|error| error.to_string())
+    })
+}
+
 fn run_ssl_job(kind: &str, payload: &str) -> (&'static str, Option<String>, Option<String>, Vec<JobLogEntry>) {
     run_ssl_job_with(kind, payload, |binary, args| {
         Command::new(binary)
@@ -1280,6 +1355,7 @@ fn execute(kind: &str, payload: &str) -> (&'static str, Option<String>, Option<S
         ),
         "nginx.apply_site" | "php_fpm.apply_pool" => apply_config(kind, payload),
         "ssl.issue" | "ssl.renew" => run_ssl_job(kind, payload),
+        "ssl.deploy" => run_ssl_deploy(payload),
         "database.create"
         | "database.delete"
         | "database_user.create"
@@ -1422,6 +1498,49 @@ mod tests {
         let (status, _, error, _) = execute("ssl.renew", &payload);
         assert_eq!(status, "failed");
         assert!(error.expect("error").contains("provider"));
+    }
+
+    #[test]
+    fn ssl_deploy_validates_certificate_files_and_reloads_web_server() {
+        let unique = format!(
+            "veehost-ssl-deploy-{}-{}",
+            std::process::id(),
+            unix_now()
+        );
+        let root = std::env::temp_dir().join(unique);
+        let domain_dir = root.join("deploy.example.com");
+        std::fs::create_dir_all(&domain_dir).unwrap();
+        std::fs::write(domain_dir.join("fullchain.pem"), "cert").unwrap();
+        std::fs::write(domain_dir.join("privkey.pem"), "key").unwrap();
+
+        let payload = json!({ "domain": "deploy.example.com" }).to_string();
+        let mut reloaded = false;
+        let (status, output, error, logs) =
+            run_ssl_deploy_with(&payload, &root, "nginx-test", |binary| {
+                assert_eq!(binary, "nginx-test");
+                reloaded = true;
+                Ok((true, "reloaded".to_owned(), String::new()))
+            });
+        assert_eq!(status, "completed");
+        assert!(reloaded);
+        assert!(output.expect("output").contains("deploy.example.com"));
+        assert!(error.is_none());
+        assert_eq!(logs.len(), 1);
+
+        let missing = json!({ "domain": "missing.example.com" }).to_string();
+        let (status, _, error, _) = run_ssl_deploy_with(&missing, &root, "nginx-test", |_| {
+            Ok((true, String::new(), String::new()))
+        });
+        assert_eq!(status, "failed");
+        assert!(error.expect("error").contains("not available"));
+
+        let (status, _, error, _) = run_ssl_deploy_with(&payload, &root, "nginx-test", |_| {
+            Ok((false, String::new(), "reload failed".to_owned()))
+        });
+        assert_eq!(status, "failed");
+        assert!(error.expect("error").contains("reload failed"));
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

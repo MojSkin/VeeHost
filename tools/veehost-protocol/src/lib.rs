@@ -24,6 +24,7 @@ pub const JOB_KINDS: &[&str] = &[
     "php_fpm.apply_pool",
     "ssl.issue",
     "ssl.renew",
+    "ssl.deploy",
     "database.create",
     "database.delete",
     "database.backup",
@@ -338,6 +339,7 @@ mod tests {
         assert!(is_supported_job_kind("noop.ping"));
         assert!(is_supported_job_kind("ssl.issue"));
         assert!(is_supported_job_kind("ssl.renew"));
+        assert!(is_supported_job_kind("ssl.deploy"));
         assert!(is_supported_job_kind("database.create"));
         assert!(is_supported_job_kind("database.delete"));
         assert!(is_supported_job_kind("database_user.create"));
