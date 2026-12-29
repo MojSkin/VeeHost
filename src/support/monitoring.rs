@@ -2,7 +2,8 @@ use laravel::model::{create, update};
 use laravel::time::{Timestamp, ToSpan};
 use veehost_protocol::HeartbeatMetrics;
 
-use crate::models::{MonitoringAlert, MonitoringMetric, NodeMetric, SslCertificate, Website};
+use crate::models::{Domain, MonitoringAlert, MonitoringMetric, NodeMetric, SslCertificate, Website};
+use crate::support::hosting;
 
 pub const CPU_WARNING_PERCENT: i32 = 85;
 pub const CPU_CRITICAL_PERCENT: i32 = 95;
@@ -69,30 +70,14 @@ pub async fn collect_website_metrics(website: &Website) -> laravel::Result<()> {
             .await?;
 
         if let Some(metric) = latest {
-            let samples = [
-                ("cpu_percent", metric.cpu_percent, CPU_WARNING_PERCENT, CPU_CRITICAL_PERCENT, "CPU usage"),
-                (
-                    "memory_percent",
-                    metric.memory_percent,
-                    MEMORY_WARNING_PERCENT,
-                    MEMORY_CRITICAL_PERCENT,
-                    "Memory usage",
-                ),
-                (
-                    "disk_percent",
-                    metric.disk_percent,
-                    DISK_WARNING_PERCENT,
-                    DISK_CRITICAL_PERCENT,
-                    "Disk usage",
-                ),
-            ];
-
-            for (metric_name, value, warning, critical, label) in samples {
-                if let Some(value) = value {
-                    record_metric(None, Some(website.id), metric_name, value, now).await?;
-                    evaluate_upper_alert(None, Some(website.id), metric_name, value, warning, critical, label).await?;
-                }
-            }
+            record_website_usage(
+                website.id,
+                metric.cpu_percent,
+                metric.memory_percent,
+                metric.disk_percent,
+                now,
+            )
+            .await?;
         }
     }
 
@@ -113,21 +98,161 @@ pub async fn collect_website_metrics(website: &Website) -> laravel::Result<()> {
     }
 
     if let Some(days) = min_days {
-        record_metric(None, Some(website.id), "ssl_expiry_days", days, now).await?;
-        evaluate_ssl_alert(website.id, days).await?;
+        record_ssl_expiry_days(website.id, days, now).await?;
     }
 
     Ok(())
 }
 
-/// Collect website metrics for every website.
-pub async fn collect_all_websites() -> laravel::Result<usize> {
-    let websites = Website::query().get().await?;
-    for website in &websites {
-        collect_website_metrics(website).await?;
+/// Queue a node health job for a website. Returns false when the website has no node.
+pub async fn queue_health_job(website: &Website) -> laravel::Result<bool> {
+    if website.node_id.is_none() {
+        return Ok(false);
     }
 
-    Ok(websites.len())
+    let domain = Domain::query()
+        .filter(Domain::website_id.eq(website.id))
+        .order_by(Domain::id.asc())
+        .first()
+        .await?
+        .map(|domain| domain.name)
+        .or_else(|| website.primary_domain.clone());
+    let certificate_path = domain
+        .as_ref()
+        .map(|domain| format!("/etc/letsencrypt/live/{domain}/cert.pem"));
+
+    hosting::queue_job(
+        website,
+        "monitoring.health",
+        serde_json::json!({
+            "website_id": website.id,
+            "domain": domain,
+            "certificate_path": certificate_path,
+        }),
+    )
+    .await?;
+
+    Ok(true)
+}
+
+/// Collect metrics for websites with nodes through node jobs, and locally for other websites.
+pub async fn collect_all_websites() -> laravel::Result<usize> {
+    let websites = Website::query().get().await?;
+    let mut count = 0;
+    for website in &websites {
+        if website.node_id.is_some() {
+            if queue_health_job(website).await? {
+                count += 1;
+            }
+        } else {
+            collect_website_metrics(website).await?;
+            count += 1;
+        }
+    }
+
+    Ok(count)
+}
+
+/// Apply a completed or failed `monitoring.health` node job result to website metrics and alerts.
+pub async fn apply_job_result(
+    kind: &str,
+    payload: Option<&str>,
+    succeeded: bool,
+    retry: bool,
+    output: Option<&str>,
+) -> laravel::Result<()> {
+    if kind != "monitoring.health" {
+        return Ok(());
+    }
+
+    let Some(website_id) = payload_u64(payload, "website_id") else {
+        return Ok(());
+    };
+
+    if !succeeded {
+        if !retry {
+            apply_alert(
+                None,
+                Some(website_id),
+                "health_check",
+                0,
+                Some(("critical", 0, "Website health check failed.".to_owned())),
+            )
+            .await?;
+        }
+        return Ok(());
+    }
+
+    let Some(output) = output else {
+        return Ok(());
+    };
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(output) else {
+        return Ok(());
+    };
+
+    let now: Timestamp = laravel::now().into();
+    let cpu = json_i32(&value, "cpu_percent");
+    let memory = json_i32(&value, "memory_percent");
+    let disk = json_i32(&value, "disk_percent");
+    record_website_usage(website_id, cpu, memory, disk, now).await?;
+
+    if let Some(days) = json_i32(&value, "ssl_expiry_days") {
+        record_ssl_expiry_days(website_id, days, now).await?;
+    }
+
+    apply_alert(None, Some(website_id), "health_check", 1, None).await?;
+
+    Ok(())
+}
+
+fn payload_u64(payload: Option<&str>, key: &str) -> Option<u64> {
+    let value: serde_json::Value = serde_json::from_str(payload?).ok()?;
+    value.get(key)?.as_u64()
+}
+
+fn json_i32(value: &serde_json::Value, key: &str) -> Option<i32> {
+    value.get(key)?.as_i64().map(|number| number.clamp(0, i32::MAX as i64) as i32)
+}
+
+async fn record_website_usage(
+    website_id: u64,
+    cpu: Option<i32>,
+    memory: Option<i32>,
+    disk: Option<i32>,
+    now: Timestamp,
+) -> laravel::Result<()> {
+    let samples = [
+        ("cpu_percent", cpu, CPU_WARNING_PERCENT, CPU_CRITICAL_PERCENT, "CPU usage"),
+        (
+            "memory_percent",
+            memory,
+            MEMORY_WARNING_PERCENT,
+            MEMORY_CRITICAL_PERCENT,
+            "Memory usage",
+        ),
+        (
+            "disk_percent",
+            disk,
+            DISK_WARNING_PERCENT,
+            DISK_CRITICAL_PERCENT,
+            "Disk usage",
+        ),
+    ];
+
+    for (metric_name, value, warning, critical, label) in samples {
+        if let Some(value) = value {
+            record_metric(None, Some(website_id), metric_name, value, now).await?;
+            evaluate_upper_alert(None, Some(website_id), metric_name, value, warning, critical, label).await?;
+        }
+    }
+
+    Ok(())
+}
+
+async fn record_ssl_expiry_days(website_id: u64, days: i32, now: Timestamp) -> laravel::Result<()> {
+    record_metric(None, Some(website_id), "ssl_expiry_days", days, now).await?;
+    evaluate_ssl_alert(website_id, days).await?;
+    Ok(())
 }
 
 async fn record_metric(

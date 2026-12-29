@@ -1,11 +1,12 @@
 use app::models::{
-    Domain, MonitoringAlert, MonitoringMetric, Node, NodeMetric, Role, SslCertificate, Tenant, User, Website,
+    Domain, MonitoringAlert, MonitoringMetric, Node, NodeJob, NodeMetric, Role, SslCertificate, Tenant, User, Website,
 };
 use app::support::monitoring;
 use app::support::permissions as catalog;
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use laravel::time::ToSpan;
+use serde_json::json;
 use veehost_protocol::HeartbeatMetrics;
 
 async fn admin() -> laravel::Result<User> {
@@ -206,6 +207,124 @@ async fn website_metrics_record_node_usage_and_ssl_expiry_alerts(app: Applicatio
             .iter()
             .any(|alert| alert.metric == "disk_percent" && alert.severity == "critical")
     );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn website_health_monitoring_queues_a_node_job(app: Application) -> laravel::Result<()> {
+    let _ = app;
+    let user = admin().await?;
+    let node = node().await?;
+    let site = website(&user, Some(node.id)).await?;
+    let domain_name = format!("health-{}.example.com", unique());
+    create!(Domain {
+        website_id: site.id,
+        tenant_id: site.tenant_id,
+        name: domain_name.clone(),
+        kind: "primary",
+        status: "active",
+        ssl_enabled: true,
+    })
+    .await?;
+
+    let queued = monitoring::queue_health_job(&site).await?;
+    assert!(queued);
+
+    let jobs = NodeJob::query()
+        .filter(NodeJob::node_id.eq(node.id) & NodeJob::kind.eq("monitoring.health"))
+        .get()
+        .await?;
+    assert_eq!(jobs.len(), 1);
+    let payload: serde_json::Value =
+        serde_json::from_str(jobs[0].payload.as_deref().expect("payload")).unwrap();
+    assert_eq!(payload["website_id"].as_u64(), Some(site.id));
+    assert_eq!(payload["domain"].as_str(), Some(domain_name.as_str()));
+    assert_eq!(
+        payload["certificate_path"].as_str(),
+        Some(format!("/etc/letsencrypt/live/{domain_name}/cert.pem").as_str())
+    );
+
+    let no_node_site = website(&user, None).await?;
+    assert!(!monitoring::queue_health_job(&no_node_site).await?);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn website_health_job_results_update_metrics_and_alerts(app: Application) -> laravel::Result<()> {
+    let _ = app;
+    let user = admin().await?;
+    let node = node().await?;
+    let site = website(&user, Some(node.id)).await?;
+    let payload = json!({ "website_id": site.id }).to_string();
+    let unhealthy = json!({
+        "website_id": site.id,
+        "cpu_percent": 96,
+        "memory_percent": 50,
+        "disk_percent": 90,
+        "ssl_expiry_days": 5
+    })
+    .to_string();
+
+    monitoring::apply_job_result(
+        "monitoring.health",
+        Some(&payload),
+        true,
+        false,
+        Some(&unhealthy),
+    )
+    .await?;
+
+    let metrics = MonitoringMetric::query()
+        .filter(MonitoringMetric::website_id.eq(site.id))
+        .get()
+        .await?;
+    assert_eq!(metrics.len(), 4);
+    assert!(metrics.iter().any(|metric| metric.metric == "cpu_percent" && metric.value == 96));
+    assert!(metrics.iter().any(|metric| metric.metric == "ssl_expiry_days" && metric.value == 5));
+
+    let open_alerts = MonitoringAlert::query()
+        .filter(MonitoringAlert::website_id.eq(site.id) & MonitoringAlert::status.eq("open"))
+        .get()
+        .await?;
+    assert!(open_alerts.iter().any(|alert| alert.metric == "cpu_percent" && alert.severity == "critical"));
+    assert!(open_alerts.iter().any(|alert| alert.metric == "disk_percent" && alert.severity == "warning"));
+    assert!(open_alerts.iter().any(|alert| alert.metric == "ssl_expiry_days" && alert.severity == "critical"));
+
+    let healthy = json!({
+        "website_id": site.id,
+        "cpu_percent": 40,
+        "memory_percent": 45,
+        "disk_percent": 50,
+        "ssl_expiry_days": 60
+    })
+    .to_string();
+    monitoring::apply_job_result(
+        "monitoring.health",
+        Some(&payload),
+        true,
+        false,
+        Some(&healthy),
+    )
+    .await?;
+
+    let resolved = MonitoringAlert::query()
+        .filter(MonitoringAlert::website_id.eq(site.id) & MonitoringAlert::status.eq("resolved"))
+        .get()
+        .await?;
+    assert_eq!(resolved.len(), 3);
+
+    let failed_site = website(&user, Some(node.id)).await?;
+    let failed_payload = json!({ "website_id": failed_site.id }).to_string();
+    monitoring::apply_job_result("monitoring.health", Some(&failed_payload), false, false, None).await?;
+    let failure_alerts = MonitoringAlert::query()
+        .filter(MonitoringAlert::website_id.eq(failed_site.id) & MonitoringAlert::status.eq("open"))
+        .get()
+        .await?;
+    assert_eq!(failure_alerts.len(), 1);
+    assert_eq!(failure_alerts[0].metric, "health_check");
+    assert_eq!(failure_alerts[0].severity, "critical");
 
     Ok(())
 }

@@ -1073,6 +1073,186 @@ fn run_sqlite_create(payload: &str) -> (&'static str, Option<String>, Option<Str
     run_sqlite_create_with(payload, Path::new(&root))
 }
 
+#[derive(Deserialize)]
+struct MonitoringHealthPayload {
+    website_id: u64,
+    #[serde(default)]
+    certificate_path: Option<String>,
+}
+
+fn cpu_percent_from_stat(before: &str, after: &str) -> Option<i32> {
+    fn parse(text: &str) -> Option<(u64, u64)> {
+        let line = text.lines().find(|line| line.trim_start().starts_with("cpu "))?;
+        let values: Vec<u64> = line
+            .split_whitespace()
+            .skip(1)
+            .take(8)
+            .filter_map(|value| value.parse().ok())
+            .collect();
+        if values.len() < 4 {
+            return None;
+        }
+        let idle = values[3] + values.get(4).copied().unwrap_or(0);
+        Some((values.iter().sum(), idle))
+    }
+
+    let (total_before, idle_before) = parse(before)?;
+    let (total_after, idle_after) = parse(after)?;
+    let total_delta = total_after.checked_sub(total_before)?;
+    let idle_delta = idle_after.checked_sub(idle_before)?;
+    if total_delta == 0 {
+        return None;
+    }
+
+    let busy = total_delta.saturating_sub(idle_delta);
+    Some((((busy as u128 * 100) + total_delta as u128 / 2) / total_delta as u128) as i32)
+}
+
+fn memory_percent_from_meminfo(text: &str) -> Option<i32> {
+    let mut total = None;
+    let mut available = None;
+    let mut free = None;
+    for line in text.lines() {
+        let mut parts = line.split_whitespace();
+        let key = parts.next()?;
+        let value = parts.next().and_then(|value| value.parse::<u64>().ok());
+        match key {
+            "MemTotal:" => total = value,
+            "MemAvailable:" => available = value,
+            "MemFree:" => free = value,
+            _ => {}
+        }
+    }
+
+    let total = total?;
+    if total == 0 {
+        return None;
+    }
+    let available = available.or(free)?;
+    let used = total.saturating_sub(available);
+    Some((((used as u128 * 100) + total as u128 / 2) / total as u128) as i32)
+}
+
+fn disk_percent_from_df(text: &str) -> Option<i32> {
+    let line = text.lines().skip(1).find(|line| !line.trim().is_empty())?;
+    let parts: Vec<&str> = line.split_whitespace().collect();
+    if parts.len() < 4 {
+        return None;
+    }
+    let used: u64 = parts[2].parse().ok()?;
+    let available: u64 = parts[3].parse().ok()?;
+    let total = used.checked_add(available)?;
+    if total == 0 {
+        return None;
+    }
+
+    Some((((used as u128 * 100) + total as u128 / 2) / total as u128) as i32)
+}
+
+fn collect_cpu_percent() -> Option<i32> {
+    let before = fs::read_to_string("/proc/stat").ok()?;
+    std::thread::sleep(Duration::from_millis(100));
+    let after = fs::read_to_string("/proc/stat").ok()?;
+    cpu_percent_from_stat(&before, &after)
+}
+
+fn collect_memory_percent() -> Option<i32> {
+    let text = fs::read_to_string("/proc/meminfo").ok()?;
+    memory_percent_from_meminfo(&text)
+}
+
+fn collect_disk_percent() -> Option<i32> {
+    let output = Command::new("df").args(["-P", "-k", "/"]).output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    disk_percent_from_df(&String::from_utf8_lossy(&output.stdout))
+}
+
+fn ssl_expiry_days_with<F>(cert_path: &str, mut still_valid_for: F) -> Option<i32>
+where
+    F: FnMut(&str, i64) -> Result<bool, String>,
+{
+    if !still_valid_for(cert_path, 0).unwrap_or(false) {
+        return Some(0);
+    }
+
+    let mut low = 0_i64;
+    let mut high = 3650_i64;
+    while low < high {
+        let mid = (low + high + 1) / 2;
+        match still_valid_for(cert_path, mid * 86_400) {
+            Ok(true) => low = mid,
+            Ok(false) => high = mid - 1,
+            Err(_) => return None,
+        }
+    }
+
+    Some(low as i32)
+}
+
+fn openssl_still_valid_for(binary: &str, cert_path: &str, seconds: i64) -> Result<bool, String> {
+    let output = Command::new(binary)
+        .args(["x509", "-checkend", &seconds.to_string(), "-noout", "-in", cert_path])
+        .output()
+        .map_err(|error| error.to_string())?;
+    if output.status.success() {
+        Ok(true)
+    } else if output.status.code() == Some(1) {
+        Ok(false)
+    } else {
+        Err(String::from_utf8_lossy(&output.stderr).trim().to_owned())
+    }
+}
+
+/// Collect CPU, memory, disk and optional SSL expiry for a website on this node.
+fn run_monitoring_job(payload: &str) -> (&'static str, Option<String>, Option<String>, Vec<JobLogEntry>) {
+    let parsed: MonitoringHealthPayload = match serde_json::from_str(payload) {
+        Ok(value) => value,
+        Err(_) => return failed("The monitoring job payload is not valid.".to_owned()),
+    };
+    if parsed.website_id == 0 {
+        return failed("The website id is not valid.".to_owned());
+    }
+
+    let cpu_percent = collect_cpu_percent();
+    let memory_percent = collect_memory_percent();
+    let disk_percent = collect_disk_percent();
+    let ssl_expiry_days = parsed
+        .certificate_path
+        .as_deref()
+        .map(str::trim)
+        .filter(|path| !path.is_empty() && Path::new(path).is_file())
+        .and_then(|path| {
+            let binary = std::env::var("VEEHOST_OPENSSL_BIN")
+                .ok()
+                .map(|value| value.trim().to_owned())
+                .filter(|value| !value.is_empty())
+                .unwrap_or_else(|| "openssl".to_owned());
+            ssl_expiry_days_with(path, |cert_path, seconds| {
+                openssl_still_valid_for(&binary, cert_path, seconds)
+            })
+        });
+
+    let output = json!({
+        "website_id": parsed.website_id,
+        "cpu_percent": cpu_percent,
+        "memory_percent": memory_percent,
+        "disk_percent": disk_percent,
+        "ssl_expiry_days": ssl_expiry_days,
+    });
+
+    (
+        "completed",
+        Some(output.to_string()),
+        None,
+        vec![JobLogEntry {
+            level: "info".to_owned(),
+            message: format!("monitoring.health completed for website {}", parsed.website_id),
+        }],
+    )
+}
+
 fn execute(kind: &str, payload: &str) -> (&'static str, Option<String>, Option<String>, Vec<JobLogEntry>) {
     if !is_supported_job_kind(kind) {
         let error = format!("Unsupported job kind: {kind}");
@@ -1108,6 +1288,7 @@ fn execute(kind: &str, payload: &str) -> (&'static str, Option<String>, Option<S
         | "database_grant.add"
         | "database_grant.revoke" => run_database_job(kind, payload),
         "database_sqlite.create" => run_sqlite_create(payload),
+        "monitoring.health" => run_monitoring_job(payload),
         "process.create" | "process.start" | "process.stop" | "process.restart" | "process.logs" => (
             "completed",
             Some(json!({ "kind": kind }).to_string()),
@@ -1187,6 +1368,30 @@ mod tests {
         assert_eq!(parsed.interval, DEFAULT_INTERVAL_SECONDS);
         assert!(parsed.once);
         assert!(parse_args(["--node".to_owned(), "node-1".to_owned()]).is_err());
+    }
+
+    #[test]
+    fn monitoring_parsers_and_ssl_expiry_work() {
+        let before = "cpu  100 0 100 800 0 0 0 0 0 0\n";
+        let after = "cpu  200 0 100 900 0 0 0 0 0 0\n";
+        assert_eq!(cpu_percent_from_stat(before, after), Some(50));
+        assert_eq!(cpu_percent_from_stat(before, before), None);
+
+        let meminfo = "MemTotal: 1000 kB\nMemFree: 100 kB\nMemAvailable: 400 kB\n";
+        assert_eq!(memory_percent_from_meminfo(meminfo), Some(60));
+        assert_eq!(memory_percent_from_meminfo("MemTotal: 0 kB\n"), None);
+
+        let df = "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sda1 1000 800 200 80% /\n";
+        assert_eq!(disk_percent_from_df(df), Some(80));
+
+        let days = ssl_expiry_days_with("/cert.pem", |_path, seconds| Ok(seconds <= 5 * 86_400));
+        assert_eq!(days, Some(5));
+        let expired = ssl_expiry_days_with("/cert.pem", |_path, _seconds| Ok(false));
+        assert_eq!(expired, Some(0));
+
+        let (status, _, error, _) = execute("monitoring.health", "{}");
+        assert_eq!(status, "failed");
+        assert!(error.expect("error").contains("payload"));
     }
 
     #[test]

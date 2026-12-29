@@ -41,6 +41,7 @@ pub const JOB_KINDS: &[&str] = &[
     "process.stop",
     "process.restart",
     "process.logs",
+    "monitoring.health",
 ];
 
 /// Default heartbeat interval in seconds.
@@ -345,6 +346,7 @@ mod tests {
         assert!(is_supported_job_kind("database_grant.add"));
         assert!(is_supported_job_kind("database_grant.revoke"));
         assert!(is_supported_job_kind("database_sqlite.create"));
+        assert!(is_supported_job_kind("monitoring.health"));
         assert!(!is_supported_job_kind("shell.exec"));
     }
 }
