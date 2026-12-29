@@ -1,4 +1,4 @@
-use app::models::{Node, NodeCredential, NodeHeartbeat, NodeJob, NodeJobLog};
+use app::models::{CronJob, Node, NodeCredential, NodeHeartbeat, NodeJob, NodeJobLog, Tenant, Website};
 use laravel::hash;
 use laravel::model::{create, update};
 use laravel::testing::prelude::*;
@@ -535,6 +535,92 @@ async fn revoked_signing_keys_are_rejected(app: Application) -> laravel::Result<
         .assert_unauthorized();
 
     assert!(agent.public_key.len() > 20);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn completed_cron_run_jobs_update_cron_job_execution_fields(app: Application) -> laravel::Result<()> {
+    let agent = enrolled(&app, "node-cron", "token-cron").await?;
+    let node = Node::query().filter(Node::name.eq("node-cron")).first_or_fail().await?;
+    let suffix = random_hex(8);
+    let tenant = create!(Tenant {
+        name: format!("Cron API Tenant {suffix}"),
+        slug: format!("cron-api-tenant-{suffix}"),
+        owner_id: None,
+        status: "active",
+    })
+    .await?;
+    let website = create!(Website {
+        tenant_id: tenant.id,
+        owner_id: None,
+        node_id: Some(node.id),
+        name: format!("Cron API Site {suffix}"),
+        slug: format!("cron-api-site-{suffix}"),
+        primary_domain: None,
+        website_type: "laravel",
+        document_root: "public",
+        status: "active",
+    })
+    .await?;
+    let cron_job = create!(CronJob {
+        website_id: website.id,
+        schedule: "* * * * *",
+        command: "echo ok",
+        enabled: true,
+        last_run_at: None,
+        last_status: None,
+    })
+    .await?;
+
+    let payload = json!({
+        "website_id": website.id,
+        "cron_job_id": cron_job.id,
+        "slug": website.slug,
+        "user": "www-data",
+        "command": "echo ok"
+    })
+    .to_string();
+    let job = create!(NodeJob {
+        node_id: node.id,
+        kind: "cron.run",
+        payload: Some(payload),
+        output: None,
+        error: None,
+        idempotency_key: Some(format!("cron-run-{suffix}")),
+        signature: None,
+        status: "pending",
+        max_attempts: 1,
+        available_at: None,
+        completed_at: None,
+        ..
+    })
+    .await?;
+
+    app.post("/api/node/jobs/claim")
+        .json(signed_claim(&agent, unix_now(), &nonce()))
+        .await
+        .assert_ok();
+    app.post("/api/node/jobs/complete")
+        .json(signed_complete(
+            &agent,
+            unix_now(),
+            &nonce(),
+            job.id,
+            &format!("cron-run-{suffix}"),
+            "completed",
+            Some("{\"detail\":\"ok\"}"),
+            None,
+        ))
+        .await
+        .assert_ok();
+
+    let completed = CronJob::query()
+        .filter(CronJob::id.eq(cron_job.id))
+        .first_or_fail()
+        .await?;
+    assert!(completed.last_run_at.is_some());
+    assert_eq!(completed.last_status.as_deref(), Some("completed"));
 
     Ok(())
 }
