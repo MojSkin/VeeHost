@@ -45,7 +45,10 @@ pub fn routes(route: &mut Router) {
         route.post("/websites/{website}/domains", domains::store);
         route.post("/domains/{domain}/delete", domains::destroy);
         route.post("/domains/{domain}/ssl/issue", ssl::issue);
+        route.post("/domains/{domain}/ssl/enable", ssl::enable);
+        route.post("/domains/{domain}/ssl/renew", ssl::renew_domain);
         route.post("/ssl-certificates/{certificate}/renew", ssl::renew);
+        route.post("/ssl-certificates/{certificate}/deploy", ssl::deploy);
         route.post(
             "/websites/{website}/environment-variables",
             website_settings::store_environment_variable,
