@@ -68,7 +68,7 @@ pub async fn deploy_zip(
 ) -> laravel::Result<Redirect> {
     access::authorize(&user, permissions::WEBSITES_MANAGE).await?;
 
-    let Some(website) = Website::query().filter(Website::id.eq(website_id)).first().await? else {
+    let Some(mut website) = Website::query().filter(Website::id.eq(website_id)).first().await? else {
         return Err(laravel::abort(404));
     };
 
@@ -84,6 +84,9 @@ pub async fn deploy_zip(
     };
 
     let release = deployments::deploy_zip(&website, &tenant, &uploaded_path).await?;
+    let release_path = release.path.clone();
+    update!(website { document_root: &release_path }).await?;
+    hosting::sync_web_server(&mut website).await?;
 
     audit::record(Some(&user), "websites.deployed_zip", &format!("Deployed zip release {} for website {}", release.version, website.name)).await?;
 
@@ -97,7 +100,7 @@ pub async fn deploy_git(
 ) -> laravel::Result<Redirect> {
     access::authorize(&user, permissions::WEBSITES_MANAGE).await?;
 
-    let Some(website) = Website::query().filter(Website::id.eq(website_id)).first().await? else {
+    let Some(mut website) = Website::query().filter(Website::id.eq(website_id)).first().await? else {
         return Err(laravel::abort(404));
     };
 
@@ -107,6 +110,9 @@ pub async fn deploy_git(
 
     let tenant = Tenant::query().filter(Tenant::id.eq(website.tenant_id)).first().await?.unwrap();
     let release = deployments::deploy_git(&website, &tenant, form.repo_url.trim()).await?;
+    let release_path = release.path.clone();
+    update!(website { document_root: &release_path }).await?;
+    hosting::sync_web_server(&mut website).await?;
 
     audit::record(Some(&user), "websites.deployed_git", &format!("Deployed git release {} for website {}", release.version, website.name)).await?;
 
@@ -119,7 +125,7 @@ pub async fn rollback(
 ) -> laravel::Result<Redirect> {
     access::authorize(&user, permissions::WEBSITES_MANAGE).await?;
 
-    let Some(website) = Website::query().filter(Website::id.eq(website_id)).first().await? else {
+    let Some(mut website) = Website::query().filter(Website::id.eq(website_id)).first().await? else {
         return Err(laravel::abort(404));
     };
 
@@ -128,6 +134,9 @@ pub async fn rollback(
     }
 
     let release = deployments::rollback(&website, release_id).await?;
+    let release_path = release.path.clone();
+    update!(website { document_root: &release_path }).await?;
+    hosting::sync_web_server(&mut website).await?;
 
     audit::record(Some(&user), "websites.rollback", &format!("Rolled back to release {} for website {}", release.version, website.name)).await?;
 
