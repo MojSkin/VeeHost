@@ -1,8 +1,6 @@
 <script setup lang="ts">
 import { Form, Link } from '@inertiajs/vue3';
 
-import Button from '../../components/ui/Button.vue';
-import Input from '../../components/ui/Input.vue';
 import AuthLayout from '../../layouts/AuthLayout.vue';
 import { useTranslator } from '../../lib/i18n';
 
@@ -18,49 +16,77 @@ const t = useTranslator();
             class="space-y-5"
             v-slot="{ errors, processing }"
         >
-            <Input
-                name="name"
-                type="text"
-                :label="t('Full name')"
-                autocomplete="name"
-                required
-                autofocus
-                :error="errors.name"
-            />
-            <Input
-                name="email"
-                type="email"
-                :label="t('Email address')"
-                autocomplete="email"
-                placeholder="you@example.com"
-                required
-                :error="errors.email"
-            />
-            <Input
-                name="password"
-                type="password"
-                :label="t('Password')"
-                autocomplete="new-password"
-                required
-                :hint="t('Use at least 8 characters.')"
-                :error="errors.password"
-            />
-            <Input
-                name="password_confirmation"
-                type="password"
-                :label="t('Confirm password')"
-                autocomplete="new-password"
-                required
-                :error="errors.password_confirmation"
-            />
-            <Button type="submit" class="w-full" :disabled="processing">
+            <div class="space-y-1.5">
+                <label for="name" class="block text-sm font-medium text-[#eff6f2]">{{ t('Full name') }}</label>
+                <input
+                    id="name"
+                    name="name"
+                    type="text"
+                    autocomplete="name"
+                    required
+                    autofocus
+                    class="block w-full rounded-lg border border-[#2c4549] bg-[#192b31] px-3 py-2 text-sm text-[#eff6f2] placeholder:text-[#687d79] focus:outline-none focus:ring-2 focus:ring-[#5ed6c0] focus:ring-inset"
+                />
+                <p v-if="errors.name" class="text-sm text-red-400">{{ errors.name }}</p>
+            </div>
+
+            <div class="space-y-1.5">
+                <label for="email" class="block text-sm font-medium text-[#eff6f2]">{{ t('Email address') }}</label>
+                <input
+                    id="email"
+                    name="email"
+                    type="email"
+                    autocomplete="email"
+                    placeholder="you@example.com"
+                    required
+                    class="block w-full rounded-lg border border-[#2c4549] bg-[#192b31] px-3 py-2 text-sm text-[#eff6f2] placeholder:text-[#687d79] focus:outline-none focus:ring-2 focus:ring-[#5ed6c0] focus:ring-inset"
+                />
+                <p v-if="errors.email" class="text-sm text-red-400">{{ errors.email }}</p>
+            </div>
+
+            <div class="space-y-1.5">
+                <label for="password" class="block text-sm font-medium text-[#eff6f2]">{{ t('Password') }}</label>
+                <input
+                    id="password"
+                    name="password"
+                    type="password"
+                    autocomplete="new-password"
+                    required
+                    class="block w-full rounded-lg border border-[#2c4549] bg-[#192b31] px-3 py-2 text-sm text-[#eff6f2] placeholder:text-[#687d79] focus:outline-none focus:ring-2 focus:ring-[#5ed6c0] focus:ring-inset"
+                />
+                <p class="text-sm text-[#687d79]">{{ t('Use at least 8 characters.') }}</p>
+                <p v-if="errors.password" class="text-sm text-red-400">{{ errors.password }}</p>
+            </div>
+
+            <div class="space-y-1.5">
+                <label for="password_confirmation" class="block text-sm font-medium text-[#eff6f2]">{{
+                    t('Confirm password')
+                }}</label>
+                <input
+                    id="password_confirmation"
+                    name="password_confirmation"
+                    type="password"
+                    autocomplete="new-password"
+                    required
+                    class="block w-full rounded-lg border border-[#2c4549] bg-[#192b31] px-3 py-2 text-sm text-[#eff6f2] placeholder:text-[#687d79] focus:outline-none focus:ring-2 focus:ring-[#5ed6c0] focus:ring-inset"
+                />
+                <p v-if="errors.password_confirmation" class="text-sm text-red-400">
+                    {{ errors.password_confirmation }}
+                </p>
+            </div>
+
+            <button
+                type="submit"
+                :disabled="processing"
+                class="inline-flex h-10 w-full items-center justify-center rounded-lg bg-[#5ed6c0] px-4 text-sm font-bold text-[#102522] transition-colors hover:bg-[#4cc4ae] disabled:cursor-not-allowed disabled:opacity-60"
+            >
                 {{ processing ? t('Creating account...') : t('Create account') }}
-            </Button>
+            </button>
         </Form>
 
-        <p class="mt-8 text-center text-sm text-zinc-600">
+        <p class="mt-8 text-center text-sm text-[#9eb1ad]">
             {{ t('Already have an account?') }}
-            <Link href="/login" class="font-medium text-indigo-600 hover:text-indigo-500">
+            <Link href="/login" class="font-medium text-[#5ed6c0] hover:text-[#8ee8d6]">
                 {{ t('Sign in') }}
             </Link>
         </p>
