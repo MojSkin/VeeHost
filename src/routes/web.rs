@@ -3,7 +3,7 @@ use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    admin, admin_users, audit_logs, auth, dashboard, domains, locale, nodes, passwords, security, translations,
+    admin, admin_users, audit_logs, auth, dashboard, domains, locale, nodes, passwords, security, ssl, translations,
     two_factor, website_settings, websites, welcome,
 };
 
@@ -44,6 +44,8 @@ pub fn routes(route: &mut Router) {
         route.post("/websites/{website}/sync", websites::sync);
         route.post("/websites/{website}/domains", domains::store);
         route.post("/domains/{domain}/delete", domains::destroy);
+        route.post("/domains/{domain}/ssl/issue", ssl::issue);
+        route.post("/ssl-certificates/{certificate}/renew", ssl::renew);
         route.post(
             "/websites/{website}/environment-variables",
             website_settings::store_environment_variable,

@@ -86,7 +86,7 @@ async fn store_config(website: &Website, engine: &str, config: &str) -> laravel:
     }
 }
 
-async fn queue_job(website: &Website, kind: &str, payload: serde_json::Value) -> laravel::Result<()> {
+pub async fn queue_job(website: &Website, kind: &str, payload: serde_json::Value) -> laravel::Result<()> {
     let Some(node_id) = website.node_id else {
         return Ok(());
     };

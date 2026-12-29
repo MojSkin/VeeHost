@@ -1,0 +1,198 @@
+use app::models::{
+    Domain, Node, NodeJob, Role, SslCertificate, SslDeployment, SslDomain, SslRenewal, Tenant, User, Website,
+};
+use app::support::permissions as catalog;
+use laravel::model::create;
+use laravel::testing::prelude::*;
+
+async fn customer() -> laravel::Result<User> {
+    let user = User::factory().create().await?;
+    let role = Role::query()
+        .filter(Role::name.eq(catalog::CUSTOMER_ROLE))
+        .first_or_fail()
+        .await?;
+    user.roles().attach(role.id).await?;
+    Ok(user)
+}
+
+async fn node() -> laravel::Result<Node> {
+    create!(Node {
+        name: "ssl-node",
+        hostname: Some("ssl.example.com".to_owned()),
+        ip_address: Some("203.0.113.20".to_owned()),
+        status: "online",
+        last_seen_at: Some(laravel::now()),
+    })
+    .await
+}
+
+async fn site(user: &User, node_id: Option<u64>) -> laravel::Result<(Website, Domain)> {
+    let tenant = create!(Tenant {
+        name: "SSL Manager Tenant",
+        slug: format!("ssl-manager-tenant-{}", user.id),
+        owner_id: Some(user.id),
+        status: "active",
+    })
+    .await?;
+
+    let website = create!(Website {
+        tenant_id: tenant.id,
+        owner_id: Some(user.id),
+        node_id,
+        name: "SSL Site",
+        slug: format!("ssl-site-{}", user.id),
+        primary_domain: Some(format!("ssl-{}.example.com", user.id)),
+        website_type: "static",
+        document_root: "public",
+        status: "pending",
+    })
+    .await?;
+
+    let domain = create!(Domain {
+        website_id: website.id,
+        tenant_id: tenant.id,
+        name: format!("ssl-{}.example.com", user.id),
+        kind: "primary",
+        status: "active",
+        ssl_enabled: false,
+    })
+    .await?;
+
+    Ok((website, domain))
+}
+
+#[laravel::test]
+async fn issue_creates_certificate_links_domain_and_queues_job(app: Application) -> laravel::Result<()> {
+    let user = customer().await?;
+    let node = node().await?;
+    let (website, domain) = site(&user, Some(node.id)).await?;
+
+    app.post(format!("/domains/{}/ssl/issue", domain.id))
+        .acting_as(&user)
+        .await
+        .assert_redirect_to("/websites");
+
+    let certificate = SslCertificate::query()
+        .filter(SslCertificate::domain_id.eq(domain.id))
+        .first_or_fail()
+        .await?;
+    assert_eq!(certificate.website_id, website.id);
+    assert_eq!(certificate.common_name, domain.name);
+    assert_eq!(certificate.provider, "letsencrypt");
+    assert_eq!(certificate.status, "pending");
+    assert!(certificate.auto_renew);
+
+    assert_eq!(
+        SslDomain::query()
+            .filter(SslDomain::ssl_certificate_id.eq(certificate.id) & SslDomain::domain_id.eq(domain.id))
+            .count()
+            .await?,
+        1
+    );
+
+    let domain = Domain::query().filter(Domain::id.eq(domain.id)).first_or_fail().await?;
+    assert!(domain.ssl_enabled);
+
+    let deployment = SslDeployment::query()
+        .filter(SslDeployment::ssl_certificate_id.eq(certificate.id))
+        .first_or_fail()
+        .await?;
+    assert_eq!(deployment.status, "pending");
+    assert_eq!(deployment.node_id, Some(node.id));
+
+    let job = NodeJob::query()
+        .filter(NodeJob::node_id.eq(node.id))
+        .first_or_fail()
+        .await?;
+    assert_eq!(job.kind, "ssl.issue");
+    assert_eq!(job.status, "pending");
+
+    app.post(format!("/domains/{}/ssl/issue", domain.id))
+        .acting_as(&user)
+        .await
+        .assert_status(409);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn renew_creates_renewal_and_queues_job(app: Application) -> laravel::Result<()> {
+    let user = customer().await?;
+    let node = node().await?;
+    let (website, domain) = site(&user, Some(node.id)).await?;
+
+    let certificate = create!(SslCertificate {
+        website_id: website.id,
+        domain_id: domain.id,
+        common_name: "ssl-renew.example.com",
+        provider: "letsencrypt",
+        status: "issued",
+        auto_renew: true,
+        issued_at: Some(laravel::now()),
+        expires_at: Some(laravel::now()),
+    })
+    .await?;
+
+    app.post(format!("/ssl-certificates/{}/renew", certificate.id))
+        .acting_as(&user)
+        .await
+        .assert_redirect_to("/websites");
+
+    let renewal = SslRenewal::query()
+        .filter(SslRenewal::ssl_certificate_id.eq(certificate.id))
+        .first_or_fail()
+        .await?;
+    assert_eq!(renewal.status, "pending");
+
+    let certificate = SslCertificate::query()
+        .filter(SslCertificate::id.eq(certificate.id))
+        .first_or_fail()
+        .await?;
+    assert_eq!(certificate.status, "pending");
+
+    let jobs = NodeJob::query().filter(NodeJob::node_id.eq(node.id)).get().await?;
+    assert_eq!(jobs.len(), 1);
+    assert_eq!(jobs[0].kind, "ssl.renew");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn other_customers_cannot_issue_or_renew(app: Application) -> laravel::Result<()> {
+    let owner = customer().await?;
+    let stranger = customer().await?;
+    let (website, domain) = site(&owner, None).await?;
+
+    let certificate = create!(SslCertificate {
+        website_id: website.id,
+        domain_id: domain.id,
+        common_name: "ssl-private.example.com",
+        provider: "letsencrypt",
+        status: "issued",
+        auto_renew: true,
+        issued_at: Some(laravel::now()),
+        expires_at: Some(laravel::now()),
+    })
+    .await?;
+
+    app.post(format!("/domains/{}/ssl/issue", domain.id))
+        .acting_as(&stranger)
+        .await
+        .assert_forbidden();
+
+    app.post(format!("/ssl-certificates/{}/renew", certificate.id))
+        .acting_as(&stranger)
+        .await
+        .assert_forbidden();
+
+    assert_eq!(
+        SslCertificate::query()
+            .filter(SslCertificate::domain_id.eq(domain.id))
+            .count()
+            .await?,
+        1
+    );
+    assert_eq!(SslRenewal::query().count().await?, 0);
+
+    Ok(())
+}
