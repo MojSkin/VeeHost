@@ -1,9 +1,11 @@
 use app::models::{
-    AuditLog, Database, DatabaseConnection, DatabasePermission, DatabaseUser, Domain, Role, Tenant, User, Website,
+    AuditLog, Database, DatabaseConnection, DatabasePermission, DatabaseUser, Domain, Node, NodeJob, Role, Tenant,
+    User, Website,
 };
 use app::support::permissions as catalog;
-use laravel::model::create;
+use laravel::model::{create, update};
 use laravel::testing::prelude::*;
+use serde_json::Value;
 
 async fn customer() -> laravel::Result<User> {
     let user = User::factory().create().await?;
@@ -439,6 +441,145 @@ async fn database_user_password_can_be_rotated_without_exposing_the_secret(app: 
         .form([("password", "other-secret")])
         .await
         .assert_not_found();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn database_handlers_queue_node_jobs_for_database_user_and_grant_changes(
+    app: Application,
+) -> laravel::Result<()> {
+    let user = customer().await?;
+    let node = create!(Node {
+        name: "database-job-node",
+        hostname: Some("database-job.example.com".to_owned()),
+        ip_address: Some("203.0.113.30".to_owned()),
+        status: "online",
+        last_seen_at: Some(laravel::now()),
+    })
+    .await?;
+    let (mut website, _) = site(&user).await?;
+    update!(website { node_id: Some(node.id) }).await?;
+
+    let jobs = || async {
+        NodeJob::query()
+            .filter(NodeJob::node_id.eq(node.id))
+            .order_by(NodeJob::id.asc())
+            .get()
+            .await
+    };
+    let payload = |job: &NodeJob| -> Value {
+        serde_json::from_str(job.payload.as_deref().unwrap_or("{}")).unwrap_or(Value::Null)
+    };
+
+    app.post(format!("/websites/{}/databases", website.id))
+        .acting_as(&user)
+        .form([("name", "app"), ("engine", "postgresql")])
+        .await
+        .assert_redirect_to("/databases");
+    let database = Database::query()
+        .filter(Database::name.eq("app"))
+        .first_or_fail()
+        .await?;
+    let queued = jobs().await?;
+    assert_eq!(queued.len(), 1);
+    assert_eq!(queued[0].kind, "database.create");
+    let data = payload(&queued[0]);
+    assert_eq!(data["database_id"].as_u64(), Some(database.id));
+    assert_eq!(data["engine"].as_str(), Some("postgresql"));
+    assert_eq!(data["name"].as_str(), Some("app"));
+
+    app.post(format!("/databases/{}/users", database.id))
+        .acting_as(&user)
+        .form([("username", "app_user"), ("password", "s3cret!pass")])
+        .await
+        .assert_redirect_to("/databases");
+    let database_user = DatabaseUser::query()
+        .filter(DatabaseUser::database_id.eq(database.id))
+        .first_or_fail()
+        .await?;
+    assert_eq!(database_user.status, "pending");
+    let queued = jobs().await?;
+    assert_eq!(queued.len(), 2);
+    assert_eq!(queued[1].kind, "database_user.create");
+    let data = payload(&queued[1]);
+    assert_eq!(data["database_user_id"].as_u64(), Some(database_user.id));
+    assert_eq!(data["username"].as_str(), Some("app_user"));
+    assert_eq!(data["password"].as_str(), Some("s3cret!pass"));
+
+    let database_user_id = database_user.id.to_string();
+    app.post(format!("/databases/{}/grants", database.id))
+        .acting_as(&user)
+        .form([("database_user_id", database_user_id.as_str()), ("privilege", "read")])
+        .await
+        .assert_redirect_to("/databases");
+    let permission = DatabasePermission::query()
+        .filter(DatabasePermission::database_id.eq(database.id))
+        .first_or_fail()
+        .await?;
+    let queued = jobs().await?;
+    assert_eq!(queued.len(), 3);
+    assert_eq!(queued[2].kind, "database_grant.add");
+    let data = payload(&queued[2]);
+    assert_eq!(data["permission_id"].as_u64(), Some(permission.id));
+    assert_eq!(data["database"].as_str(), Some("app"));
+    assert_eq!(data["username"].as_str(), Some("app_user"));
+    assert_eq!(data["privilege"].as_str(), Some("read"));
+
+    app.post(format!("/database-permissions/{}/delete", permission.id))
+        .acting_as(&user)
+        .await
+        .assert_redirect_to("/databases");
+    let queued = jobs().await?;
+    assert_eq!(queued.len(), 4);
+    assert_eq!(queued[3].kind, "database_grant.revoke");
+    let data = payload(&queued[3]);
+    assert_eq!(data["privilege"].as_str(), Some("read"));
+
+    app.post(format!("/database-users/{}/delete", database_user.id))
+        .acting_as(&user)
+        .await
+        .assert_redirect_to("/databases");
+    let queued = jobs().await?;
+    assert_eq!(queued.len(), 5);
+    assert_eq!(queued[4].kind, "database_user.delete");
+    let data = payload(&queued[4]);
+    assert_eq!(data["username"].as_str(), Some("app_user"));
+    assert_eq!(
+        DatabaseUser::query()
+            .filter(DatabaseUser::id.eq(database_user.id))
+            .count()
+            .await?,
+        0
+    );
+
+    app.post(format!("/websites/{}/databases", website.id))
+        .acting_as(&user)
+        .form([("name", "local"), ("engine", "sqlite")])
+        .await
+        .assert_redirect_to("/databases");
+    let local = Database::query()
+        .filter(Database::name.eq("local"))
+        .first_or_fail()
+        .await?;
+    let queued = jobs().await?;
+    assert_eq!(queued.len(), 6);
+    assert_eq!(queued[5].kind, "database_sqlite.create");
+    let data = payload(&queued[5]);
+    assert_eq!(data["database_id"].as_u64(), Some(local.id));
+    assert_eq!(data["path"].as_str(), local.path.as_deref());
+
+    app.post(format!("/databases/{}/delete", database.id))
+        .acting_as(&user)
+        .await
+        .assert_redirect_to("/databases");
+    let queued = jobs().await?;
+    assert_eq!(queued.len(), 7);
+    assert_eq!(queued[6].kind, "database.delete");
+    let data = payload(&queued[6]);
+    assert_eq!(data["name"].as_str(), Some("app"));
+    assert_eq!(data["engine"].as_str(), Some("postgresql"));
+    assert_eq!(Database::query().filter(Database::id.eq(database.id)).count().await?, 0);
 
     Ok(())
 }
