@@ -3,7 +3,7 @@ use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    admin, admin_roles, admin_tenants, admin_users, audit_logs, auth, dashboard, databases, domains, files, locale, nodes, passwords, security,
+    admin, admin_roles, admin_tenants, admin_users, audit_logs, auth, dashboard, databases, domains, files, locale, nodes, otp, passwords, security,
     ssl, translations, two_factor, website_settings, websites, welcome,
 };
 
@@ -11,6 +11,9 @@ pub fn routes(route: &mut Router) {
     route.get("/", welcome::show);
 
     route.post("/locale", locale::update);
+
+    route.post("/otp/send", otp::send).middleware(Throttle::per_minute(10));
+    route.post("/otp/verify", otp::verify).middleware(Throttle::per_minute(10));
 
     route.middleware(RedirectIfAuthenticated).group(|route| {
         route.get("/login", auth::show_login);
