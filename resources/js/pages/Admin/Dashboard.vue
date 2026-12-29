@@ -61,7 +61,7 @@ const cards = computed(() => [
     {
         label: t('Roles'),
         value: props.metrics.roles,
-        href: null,
+        href: props.permissions.includes('roles.view') ? '/admin/roles' : null,
         hint: t('Access profiles'),
         icon: 'roles',
         tone: 'bg-violet-50 text-violet-600',
