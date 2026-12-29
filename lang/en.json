@@ -85,5 +85,7 @@
     "Jalali": "Jalali",
     "LTR": "LTR",
     "RTL": "RTL",
-    "Files": "Files"
+    "Files": "Files",
+    "No roles yet.": "No roles yet.",
+    "Access profiles and the permissions granted to each role.": "Access profiles and the permissions granted to each role."
 }

@@ -71,6 +71,7 @@ const iconPaths: Record<string, string[]> = {
         'M7 16h.01',
     ],
     audit: ['M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z', 'M14 3v5h5', 'M9 13h6', 'M9 17h4'],
+    roles: ['M12 3l8 3v6c0 5-3.2 8.2-8 9-4.8-.8-8-4-8-9V6l8-3Z', 'M9 12l2 2 4-4'],
     translations: ['M4 5h10', 'M9 3v2c0 4-2.5 7-6 8', 'M5 10c1.7 2.5 4.3 4.2 7 5', 'M13 21l4-9 4 9', 'M14.5 18h5'],
     security: ['M12 3l8 3v6c0 5-3.2 8.2-8 9-4.8-.8-8-4-8-9V6l8-3Z', 'M12 11v4', 'M12 8h.01'],
 };
@@ -101,6 +102,16 @@ const groups = computed<NavGroup[]>(() => [
                                     label: t('Users'),
                                     active: isActive('/admin/users'),
                                     icon: 'users',
+                                },
+                            ]
+                          : []),
+                      ...(permissions.value.includes('roles.view')
+                          ? [
+                                {
+                                    href: '/admin/roles',
+                                    label: t('Roles'),
+                                    active: isActive('/admin/roles'),
+                                    icon: 'roles',
                                 },
                             ]
                           : []),

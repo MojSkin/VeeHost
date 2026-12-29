@@ -85,5 +85,7 @@
     "Jalali": "جلالی",
     "LTR": "چپ به راست",
     "RTL": "راست به چپ",
-    "Files": "فایل‌ها"
+    "Files": "فایل‌ها",
+    "No roles yet.": "هنوز نقشی وجود ندارد.",
+    "Access profiles and the permissions granted to each role.": "پروفایل‌های دسترسی و مجوزهای اعطا شده به هر نقش."
 }
