@@ -3,8 +3,8 @@ use laravel::model::{Faker, HasMany, IntoCreate, create, factory, model};
 use laravel::time::Timestamp;
 
 use crate::models::{
-    Domain, User, WebsiteDeployment, WebsiteEnvironment, WebsiteEnvironmentVariable, WebsiteHealthCheck, WebsiteLog,
-    WebsiteRelease, WebsiteRuntimeSetting,
+    Domain, SslCertificate, User, WebsiteDeployment, WebsiteEnvironment, WebsiteEnvironmentVariable,
+    WebsiteHealthCheck, WebsiteLog, WebsiteRelease, WebsiteRuntimeSetting,
 };
 use crate::support::{access, permissions};
 
@@ -42,6 +42,8 @@ pub struct Website {
     pub health_checks: HasMany<WebsiteHealthCheck>,
     #[has_many]
     pub logs: HasMany<WebsiteLog>,
+    #[has_many]
+    pub ssl_certificates: HasMany<SslCertificate>,
 }
 
 pub struct WebsitePolicy;
