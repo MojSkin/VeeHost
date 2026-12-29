@@ -599,3 +599,108 @@ async fn mariadb_database_and_user_jobs_mark_records_active_when_completed(app: 
 
     Ok(())
 }
+
+#[laravel::test]
+async fn failed_password_rotation_can_be_retried_safely(app: Application) -> laravel::Result<()> {
+    let (agent, node) = enrolled(&app, "rotation-retry-node", "rotation-retry-token").await?;
+    let user = customer().await?;
+    let website = site(&user, &node, "retry").await?;
+
+    app.post(format!("/websites/{}/databases", website.id))
+        .acting_as(&user)
+        .form([("name", "app"), ("engine", "postgresql")])
+        .await
+        .assert_redirect_to("/databases");
+    let database = Database::query()
+        .filter(Database::website_id.eq(website.id) & Database::name.eq("app"))
+        .first_or_fail()
+        .await?;
+    let create_job = NodeJob::query()
+        .filter(NodeJob::node_id.eq(node.id) & NodeJob::kind.eq("database.create"))
+        .first_or_fail()
+        .await?;
+    claim_and_complete(&app, &agent, create_job.id, "completed", None).await?;
+
+    app.post(format!("/databases/{}/users", database.id))
+        .acting_as(&user)
+        .form([("username", "app_user"), ("password", "old-secret")])
+        .await
+        .assert_redirect_to("/databases");
+    let database_user = DatabaseUser::query()
+        .filter(DatabaseUser::database_id.eq(database.id))
+        .first_or_fail()
+        .await?;
+    let user_job = NodeJob::query()
+        .filter(NodeJob::node_id.eq(node.id) & NodeJob::kind.eq("database_user.create"))
+        .first_or_fail()
+        .await?;
+    claim_and_complete(&app, &agent, user_job.id, "completed", None).await?;
+
+    let new_secret = "N3w-secret!pass";
+    app.post(format!("/database-users/{}/rotate-password", database_user.id))
+        .acting_as(&user)
+        .form([("password", new_secret)])
+        .await
+        .assert_redirect_to("/databases");
+    let rotating = DatabaseUser::query()
+        .filter(DatabaseUser::id.eq(database_user.id))
+        .first_or_fail()
+        .await?;
+    assert_eq!(rotating.status, "pending");
+    let encrypted = rotating.password_encrypted.clone().expect("encrypted password");
+    assert_eq!(laravel::crypt::decrypt_string(&encrypted)?, new_secret);
+
+    let mut rotation_job = NodeJob::query()
+        .filter(NodeJob::node_id.eq(node.id) & NodeJob::kind.eq("database_user.rotate_password"))
+        .first_or_fail()
+        .await?;
+    update!(rotation_job { max_attempts: 1 }).await?;
+    claim_and_complete(&app, &agent, rotation_job.id, "failed", Some("rotation failed")).await?;
+
+    let failed_user = DatabaseUser::query()
+        .filter(DatabaseUser::id.eq(database_user.id))
+        .first_or_fail()
+        .await?;
+    assert_eq!(failed_user.status, "failed");
+    assert_eq!(
+        laravel::crypt::decrypt_string(&failed_user.password_encrypted.clone().expect("encrypted password"))?,
+        new_secret
+    );
+
+    app.post(format!("/database-users/{}/retry-password-rotation", database_user.id))
+        .acting_as(&user)
+        .from("/databases")
+        .await
+        .assert_redirect_to("/databases")
+        .assert_session_has("status", "Password rotation for database user app_user was queued.");
+
+    let retrying = DatabaseUser::query()
+        .filter(DatabaseUser::id.eq(database_user.id))
+        .first_or_fail()
+        .await?;
+    assert_eq!(retrying.status, "pending");
+
+    let retry_job = NodeJob::query()
+        .filter(NodeJob::node_id.eq(node.id) & NodeJob::kind.eq("database_user.rotate_password"))
+        .order_by(NodeJob::id.desc())
+        .first_or_fail()
+        .await?;
+    let payload: Value = serde_json::from_str(retry_job.payload.as_deref().unwrap_or("{}"))?;
+    assert_eq!(payload["password"].as_str(), Some(new_secret));
+    assert_eq!(payload["username"].as_str(), Some("app_user"));
+
+    claim_and_complete(&app, &agent, retry_job.id, "completed", None).await?;
+    let recovered = DatabaseUser::query()
+        .filter(DatabaseUser::id.eq(database_user.id))
+        .first_or_fail()
+        .await?;
+    assert_eq!(recovered.status, "active");
+
+    app.post(format!("/database-users/{}/retry-password-rotation", database_user.id))
+        .acting_as(&user)
+        .from("/databases")
+        .await
+        .assert_redirect_back_with_errors(&["status"]);
+
+    Ok(())
+}

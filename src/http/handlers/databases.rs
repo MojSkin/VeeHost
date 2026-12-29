@@ -551,6 +551,102 @@ pub async fn rotate_password(
     Ok(Redirect::to("/databases").with("status", message))
 }
 
+/// Retry a failed password rotation using the already stored replacement password.
+pub async fn retry_password_rotation(
+    user: Authenticated<User>,
+    Params(database_user_id): Params<u64>,
+) -> laravel::Result<Redirect> {
+    access::authorize(&user, permissions::DATABASES_MANAGE).await?;
+
+    let Some(mut database_user) = DatabaseUser::query()
+        .filter(DatabaseUser::id.eq(database_user_id))
+        .first()
+        .await?
+    else {
+        return Err(laravel::abort(404));
+    };
+
+    if !access::can_access_tenant(&user, database_user.tenant_id).await? {
+        return Err(laravel::abort(403));
+    }
+
+    if database_user.status != "failed" {
+        invalid!(status => "Password rotation is not in a failed state.");
+    }
+
+    let Some(password_encrypted) = database_user.password_encrypted.clone() else {
+        invalid!(password => "The stored replacement password is missing.");
+    };
+    let password = laravel::crypt::decrypt_string(&password_encrypted)?;
+    if password.is_empty() || password.len() > 255 || password.chars().any(char::is_control) {
+        invalid!(password => "The stored replacement password is not valid.");
+    }
+
+    let Some(database_id) = database_user.database_id else {
+        invalid!(database => "The database user is not linked to a database.");
+    };
+    let Some(database) = Database::query()
+        .filter(Database::id.eq(database_id) & Database::tenant_id.eq(database_user.tenant_id))
+        .first()
+        .await?
+    else {
+        return Err(laravel::abort(404));
+    };
+
+    if !engines::supports_server_users(&database.engine) {
+        invalid!(database => "SQLite databases do not support server users.");
+    }
+
+    let website = database_website(&database).await?;
+    let Some(website) = website else {
+        update!(database_user { status: "active" }).await?;
+        return Ok(Redirect::to("/databases").with(
+            "status",
+            format!("Password for database user {} was rotated.", database_user.username),
+        ));
+    };
+
+    if website.node_id.is_none() {
+        update!(database_user { status: "active" }).await?;
+        return Ok(Redirect::to("/databases").with(
+            "status",
+            format!("Password for database user {} was rotated.", database_user.username),
+        ));
+    }
+
+    let mut payload = json!({
+        "database_user_id": database_user.id,
+        "database_id": database.id,
+        "website_id": website.id,
+        "engine": database.engine.as_str(),
+        "database": database.name.as_str(),
+        "username": database_user.username.as_str(),
+        "host": database_user.host.as_str(),
+    });
+    payload["password"] = json!(password);
+    queue_database_job(&website, "database_user.rotate_password", payload).await?;
+
+    update!(database_user { status: "pending" }).await?;
+
+    audit::record(
+        Some(&user),
+        "databases.user_password_rotation_retried",
+        &format!(
+            "Retried password rotation for database user '{}' on database '{}'",
+            database_user.username, database.name
+        ),
+    )
+    .await?;
+
+    Ok(Redirect::to("/databases").with(
+        "status",
+        format!(
+            "Password rotation for database user {} was queued.",
+            database_user.username
+        ),
+    ))
+}
+
 /// Delete a database user locally and queue removal of the server role or MySQL user.
 pub async fn destroy_user(
     user: Authenticated<User>,
