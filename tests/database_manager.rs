@@ -708,3 +708,89 @@ async fn other_customers_cannot_manage_databases(app: Application) -> laravel::R
 
     Ok(())
 }
+
+#[laravel::test]
+async fn mariadb_databases_are_created_with_defaults_and_grants(app: Application) -> laravel::Result<()> {
+    let user = customer().await?;
+    let (website, _) = site(&user).await?;
+
+    app.post(format!("/websites/{}/databases", website.id))
+        .acting_as(&user)
+        .form([("name", "shop"), ("engine", "MariaDB")])
+        .await
+        .assert_redirect_to("/databases");
+
+    let database = Database::query()
+        .filter(Database::name.eq("shop"))
+        .first_or_fail()
+        .await?;
+    assert_eq!(database.engine, "mariadb");
+    assert_eq!(database.charset.as_deref(), Some("utf8mb4"));
+    assert_eq!(database.status, "pending");
+    let connection = DatabaseConnection::query()
+        .filter(DatabaseConnection::database_id.eq(database.id))
+        .first_or_fail()
+        .await?;
+    assert_eq!(connection.host.as_deref(), Some("127.0.0.1"));
+    assert_eq!(connection.port, Some(3306));
+
+    app.post(format!("/databases/{}/users", database.id))
+        .acting_as(&user)
+        .form([("username", "shop_user"), ("password", "s3cret!pass")])
+        .await
+        .assert_redirect_to("/databases");
+
+    let database_user = DatabaseUser::query()
+        .filter(DatabaseUser::database_id.eq(database.id))
+        .first_or_fail()
+        .await?;
+    assert_eq!(database_user.username, "shop_user");
+    assert_eq!(database_user.status, "active");
+    let encrypted = database_user.password_encrypted.clone().expect("encrypted password");
+    assert_eq!(laravel::crypt::decrypt_string(&encrypted)?, "s3cret!pass");
+
+    let database_user_id = database_user.id.to_string();
+    app.post(format!("/databases/{}/grants", database.id))
+        .acting_as(&user)
+        .form([("database_user_id", database_user_id.as_str()), ("privilege", "write")])
+        .await
+        .assert_redirect_to("/databases");
+
+    let permission = DatabasePermission::query()
+        .filter(DatabasePermission::database_id.eq(database.id))
+        .first_or_fail()
+        .await?;
+    assert_eq!(permission.privilege, "write");
+
+    app.post(format!("/database-permissions/{}/delete", permission.id))
+        .acting_as(&user)
+        .await
+        .assert_redirect_to("/databases");
+    assert_eq!(
+        DatabasePermission::query()
+            .filter(DatabasePermission::database_id.eq(database.id))
+            .count()
+            .await?,
+        0
+    );
+
+    app.post(format!("/database-users/{}/delete", database_user.id))
+        .acting_as(&user)
+        .await
+        .assert_redirect_to("/databases");
+    assert_eq!(
+        DatabaseUser::query()
+            .filter(DatabaseUser::database_id.eq(database.id))
+            .count()
+            .await?,
+        0
+    );
+
+    app.post(format!("/databases/{}/delete", database.id))
+        .acting_as(&user)
+        .await
+        .assert_redirect_to("/databases");
+    assert_eq!(Database::query().filter(Database::id.eq(database.id)).count().await?, 0);
+
+    Ok(())
+}

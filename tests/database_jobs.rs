@@ -446,3 +446,156 @@ async fn database_and_user_jobs_retry_then_mark_records_failed(app: Application)
 
     Ok(())
 }
+
+#[laravel::test]
+async fn mariadb_database_and_user_jobs_mark_records_active_when_completed(app: Application) -> laravel::Result<()> {
+    let (agent, node) = enrolled(&app, "mariadb-jobs-node", "mariadb-jobs-token").await?;
+    let user = customer().await?;
+    let website = site(&user, &node, "mariadb").await?;
+
+    app.post(format!("/websites/{}/databases", website.id))
+        .acting_as(&user)
+        .form([("name", "shop"), ("engine", "mariadb")])
+        .await
+        .assert_redirect_to("/databases");
+    let database = Database::query()
+        .filter(Database::website_id.eq(website.id) & Database::name.eq("shop"))
+        .first_or_fail()
+        .await?;
+    assert_eq!(database.engine, "mariadb");
+    assert_eq!(database.status, "pending");
+    let job = NodeJob::query()
+        .filter(NodeJob::node_id.eq(node.id) & NodeJob::kind.eq("database.create"))
+        .first_or_fail()
+        .await?;
+    let payload: Value = serde_json::from_str(job.payload.as_deref().unwrap_or("{}"))?;
+    assert_eq!(payload["engine"].as_str(), Some("mariadb"));
+    claim_and_complete(&app, &agent, job.id, "completed", None).await?;
+    let database = Database::query()
+        .filter(Database::id.eq(database.id))
+        .first_or_fail()
+        .await?;
+    assert_eq!(database.status, "active");
+
+    app.post(format!("/databases/{}/users", database.id))
+        .acting_as(&user)
+        .form([("username", "shop_user"), ("password", "s3cret!pass")])
+        .await
+        .assert_redirect_to("/databases");
+    let database_user = DatabaseUser::query()
+        .filter(DatabaseUser::database_id.eq(database.id))
+        .first_or_fail()
+        .await?;
+    assert_eq!(database_user.status, "pending");
+    let job = NodeJob::query()
+        .filter(NodeJob::node_id.eq(node.id) & NodeJob::kind.eq("database_user.create"))
+        .first_or_fail()
+        .await?;
+    let payload: Value = serde_json::from_str(job.payload.as_deref().unwrap_or("{}"))?;
+    assert_eq!(payload["engine"].as_str(), Some("mariadb"));
+    claim_and_complete(&app, &agent, job.id, "completed", None).await?;
+    let database_user = DatabaseUser::query()
+        .filter(DatabaseUser::id.eq(database_user.id))
+        .first_or_fail()
+        .await?;
+    assert_eq!(database_user.status, "active");
+
+    app.post(format!("/database-users/{}/rotate-password", database_user.id))
+        .acting_as(&user)
+        .form([("password", "N3w-secret!pass")])
+        .await
+        .assert_redirect_to("/databases");
+    let rotating = DatabaseUser::query()
+        .filter(DatabaseUser::id.eq(database_user.id))
+        .first_or_fail()
+        .await?;
+    assert_eq!(rotating.status, "pending");
+    let rotation_job = NodeJob::query()
+        .filter(NodeJob::node_id.eq(node.id) & NodeJob::kind.eq("database_user.rotate_password"))
+        .first_or_fail()
+        .await?;
+    let payload: Value = serde_json::from_str(rotation_job.payload.as_deref().unwrap_or("{}"))?;
+    assert_eq!(payload["engine"].as_str(), Some("mariadb"));
+    claim_and_complete(&app, &agent, rotation_job.id, "completed", None).await?;
+    let rotated = DatabaseUser::query()
+        .filter(DatabaseUser::id.eq(database_user.id))
+        .first_or_fail()
+        .await?;
+    assert_eq!(rotated.status, "active");
+
+    let database_user_id = database_user.id.to_string();
+    app.post(format!("/databases/{}/grants", database.id))
+        .acting_as(&user)
+        .form([("database_user_id", database_user_id.as_str()), ("privilege", "read")])
+        .await
+        .assert_redirect_to("/databases");
+    let permission = DatabasePermission::query()
+        .filter(DatabasePermission::database_id.eq(database.id))
+        .first_or_fail()
+        .await?;
+    let grant_job = NodeJob::query()
+        .filter(NodeJob::node_id.eq(node.id) & NodeJob::kind.eq("database_grant.add"))
+        .first_or_fail()
+        .await?;
+    let payload: Value = serde_json::from_str(grant_job.payload.as_deref().unwrap_or("{}"))?;
+    assert_eq!(payload["engine"].as_str(), Some("mariadb"));
+    claim_and_complete(&app, &agent, grant_job.id, "completed", None).await?;
+    assert_eq!(
+        DatabasePermission::query()
+            .filter(DatabasePermission::database_id.eq(database.id))
+            .count()
+            .await?,
+        1
+    );
+
+    app.post(format!("/database-permissions/{}/delete", permission.id))
+        .acting_as(&user)
+        .await
+        .assert_redirect_to("/databases");
+    let revoke_job = NodeJob::query()
+        .filter(NodeJob::node_id.eq(node.id) & NodeJob::kind.eq("database_grant.revoke"))
+        .first_or_fail()
+        .await?;
+    claim_and_complete(&app, &agent, revoke_job.id, "completed", None).await?;
+    assert_eq!(
+        DatabasePermission::query()
+            .filter(DatabasePermission::database_id.eq(database.id))
+            .count()
+            .await?,
+        0
+    );
+
+    app.post(format!("/database-users/{}/delete", database_user.id))
+        .acting_as(&user)
+        .await
+        .assert_redirect_to("/databases");
+    let delete_user_job = NodeJob::query()
+        .filter(NodeJob::node_id.eq(node.id) & NodeJob::kind.eq("database_user.delete"))
+        .first_or_fail()
+        .await?;
+    let payload: Value = serde_json::from_str(delete_user_job.payload.as_deref().unwrap_or("{}"))?;
+    assert_eq!(payload["engine"].as_str(), Some("mariadb"));
+    claim_and_complete(&app, &agent, delete_user_job.id, "completed", None).await?;
+    assert_eq!(
+        DatabaseUser::query()
+            .filter(DatabaseUser::database_id.eq(database.id))
+            .count()
+            .await?,
+        0
+    );
+
+    app.post(format!("/databases/{}/delete", database.id))
+        .acting_as(&user)
+        .await
+        .assert_redirect_to("/databases");
+    let delete_database_job = NodeJob::query()
+        .filter(NodeJob::node_id.eq(node.id) & NodeJob::kind.eq("database.delete"))
+        .first_or_fail()
+        .await?;
+    let payload: Value = serde_json::from_str(delete_database_job.payload.as_deref().unwrap_or("{}"))?;
+    assert_eq!(payload["engine"].as_str(), Some("mariadb"));
+    claim_and_complete(&app, &agent, delete_database_job.id, "completed", None).await?;
+    assert_eq!(Database::query().filter(Database::id.eq(database.id)).count().await?, 0);
+
+    Ok(())
+}
