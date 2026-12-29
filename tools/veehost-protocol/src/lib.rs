@@ -18,7 +18,7 @@ pub const PROTOCOL_VERSION: u32 = 1;
 pub const CLOCK_SKEW_SECONDS: i64 = 300;
 
 /// Job kinds the agent is allowed to run. Anything else is rejected.
-pub const JOB_KINDS: &[&str] = &["noop.ping"];
+pub const JOB_KINDS: &[&str] = &["noop.ping", "nginx.apply_site", "php_fpm.apply_pool"];
 
 /// Default heartbeat interval in seconds.
 pub const HEARTBEAT_INTERVAL_SECONDS: u64 = 30;

@@ -1,0 +1,276 @@
+<script setup lang="ts">
+import { Form } from '@inertiajs/vue3';
+
+import Badge from '../../components/ui/Badge.vue';
+import Button from '../../components/ui/Button.vue';
+import EmptyState from '../../components/ui/EmptyState.vue';
+import PanelLayout from '../../layouts/PanelLayout.vue';
+import { useTranslator } from '../../lib/i18n';
+
+type DomainRow = {
+    id: number;
+    name: string;
+    kind: string;
+    status: string;
+    ssl_enabled: boolean;
+};
+
+type WebsiteRow = {
+    id: number;
+    name: string;
+    slug: string;
+    primary_domain: string | null;
+    website_type: string;
+    runtime: string | null;
+    document_root: string;
+    status: string;
+    php_version: string | null;
+    upstream_port: number | null;
+    node_id: number | null;
+    domains: DomainRow[];
+};
+
+type RuntimeProfile = {
+    id: number;
+    name: string;
+    kind: string;
+    version: string | null;
+};
+
+type NodeOption = {
+    id: number;
+    name: string;
+    status: string;
+};
+
+const props = defineProps<{
+    websites: WebsiteRow[];
+    websiteTypes: string[];
+    runtimeProfiles: RuntimeProfile[];
+    nodes: NodeOption[];
+    canManage: boolean;
+}>();
+
+const t = useTranslator();
+
+function statusVariant(status: string): 'neutral' | 'accent' | 'success' | 'warning' {
+    if (status === 'provisioning') return 'accent';
+    if (status === 'pending') return 'warning';
+    if (status === 'active') return 'success';
+    return 'neutral';
+}
+</script>
+
+<template>
+    <PanelLayout :title="t('Websites')">
+        <header class="mb-6">
+            <h1 class="text-2xl font-semibold tracking-tight">{{ t('Websites') }}</h1>
+            <p class="mt-1 text-sm text-zinc-600">
+                {{ t('Manage websites, domains and web server configuration.') }}
+            </p>
+        </header>
+
+        <section v-if="canManage" class="mb-8 rounded-xl border border-zinc-200 bg-white p-5 shadow-xs">
+            <h2 class="mb-4 text-base font-semibold">{{ t('Create a website') }}</h2>
+            <Form action="/websites" method="post" class="grid gap-4 sm:grid-cols-2" v-slot="{ errors, processing }">
+                <div class="space-y-1.5">
+                    <label for="name" class="block text-sm font-medium text-zinc-800">{{ t('Name') }}</label>
+                    <input
+                        id="name"
+                        name="name"
+                        type="text"
+                        required
+                        class="block w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+                    />
+                    <p v-if="errors.name" class="text-sm text-red-600">{{ errors.name }}</p>
+                </div>
+                <div class="space-y-1.5">
+                    <label for="website_type" class="block text-sm font-medium text-zinc-800">{{
+                        t('Website type')
+                    }}</label>
+                    <select
+                        id="website_type"
+                        name="website_type"
+                        class="block w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+                    >
+                        <option v-for="type in props.websiteTypes" :key="type" :value="type">{{ type }}</option>
+                    </select>
+                    <p v-if="errors.website_type" class="text-sm text-red-600">{{ errors.website_type }}</p>
+                </div>
+                <div class="space-y-1.5">
+                    <label for="document_root" class="block text-sm font-medium text-zinc-800">{{
+                        t('Document root')
+                    }}</label>
+                    <input
+                        id="document_root"
+                        name="document_root"
+                        type="text"
+                        value="public"
+                        required
+                        class="block w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+                    />
+                    <p v-if="errors.document_root" class="text-sm text-red-600">{{ errors.document_root }}</p>
+                </div>
+                <div class="space-y-1.5">
+                    <label for="slug" class="block text-sm font-medium text-zinc-800">{{ t('Slug') }}</label>
+                    <input
+                        id="slug"
+                        name="slug"
+                        type="text"
+                        class="block w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+                    />
+                    <p v-if="errors.slug" class="text-sm text-red-600">{{ errors.slug }}</p>
+                </div>
+                <div class="space-y-1.5">
+                    <label for="php_version" class="block text-sm font-medium text-zinc-800">{{
+                        t('PHP version')
+                    }}</label>
+                    <input
+                        id="php_version"
+                        name="php_version"
+                        type="text"
+                        placeholder="8.3"
+                        class="block w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+                    />
+                    <p v-if="errors.php_version" class="text-sm text-red-600">{{ errors.php_version }}</p>
+                </div>
+                <div class="space-y-1.5">
+                    <label for="node_id" class="block text-sm font-medium text-zinc-800">{{ t('Server node') }}</label>
+                    <select
+                        id="node_id"
+                        name="node_id"
+                        class="block w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+                    >
+                        <option value="">{{ t('No node') }}</option>
+                        <option v-for="node in props.nodes" :key="node.id" :value="node.id">
+                            {{ node.name }} ({{ node.status }})
+                        </option>
+                    </select>
+                    <p v-if="errors.node_id" class="text-sm text-red-600">{{ errors.node_id }}</p>
+                </div>
+                <div class="space-y-1.5">
+                    <label for="upstream_port" class="block text-sm font-medium text-zinc-800">{{
+                        t('Upstream port')
+                    }}</label>
+                    <input
+                        id="upstream_port"
+                        name="upstream_port"
+                        type="number"
+                        class="block w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+                    />
+                    <p v-if="errors.upstream_port" class="text-sm text-red-600">{{ errors.upstream_port }}</p>
+                </div>
+                <div class="flex items-end sm:col-span-2">
+                    <Button type="submit" :disabled="processing">{{ t('Create website') }}</Button>
+                </div>
+            </Form>
+        </section>
+
+        <EmptyState
+            v-if="websites.length === 0"
+            :title="t('No websites yet')"
+            :description="t('Create a website to generate its Nginx and PHP-FPM configuration.')"
+        />
+
+        <div v-else class="space-y-5">
+            <article
+                v-for="website in websites"
+                :key="website.id"
+                class="overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-xs"
+            >
+                <div class="flex flex-wrap items-start justify-between gap-4 border-b border-zinc-100 p-5">
+                    <div>
+                        <div class="flex items-center gap-2">
+                            <h2 class="text-lg font-semibold">{{ website.name }}</h2>
+                            <Badge :variant="statusVariant(website.status)">{{ website.status }}</Badge>
+                        </div>
+                        <p class="mt-1 text-sm text-zinc-600">
+                            {{ website.website_type }} · {{ website.runtime ?? '—' }} · /{{ website.document_root }}
+                        </p>
+                        <p class="text-xs text-zinc-500">
+                            {{ website.slug }}<span v-if="website.primary_domain"> · {{ website.primary_domain }}</span>
+                        </p>
+                    </div>
+                    <div v-if="canManage" class="flex gap-2">
+                        <Form :action="`/websites/${website.id}/sync`" method="post" v-slot="{ processing }">
+                            <Button type="submit" variant="secondary" :disabled="processing">{{
+                                t('Regenerate config')
+                            }}</Button>
+                        </Form>
+                        <Form :action="`/websites/${website.id}/delete`" method="post" v-slot="{ processing }">
+                            <Button type="submit" variant="ghost" :disabled="processing">{{ t('Delete') }}</Button>
+                        </Form>
+                    </div>
+                </div>
+
+                <div class="grid gap-5 p-5 md:grid-cols-2">
+                    <div>
+                        <h3 class="mb-2 text-sm font-semibold">{{ t('Domains') }}</h3>
+                        <ul v-if="website.domains.length" class="space-y-2">
+                            <li
+                                v-for="domain in website.domains"
+                                :key="domain.id"
+                                class="flex items-center justify-between gap-3 rounded-lg bg-zinc-50 px-3 py-2 text-sm"
+                            >
+                                <span
+                                    >{{ domain.name }}
+                                    <span class="text-xs text-zinc-500">({{ domain.kind }})</span></span
+                                >
+                                <Form
+                                    v-if="canManage"
+                                    :action="`/domains/${domain.id}/delete`"
+                                    method="post"
+                                    v-slot="{ processing }"
+                                >
+                                    <Button type="submit" variant="ghost" :disabled="processing">{{
+                                        t('Remove')
+                                    }}</Button>
+                                </Form>
+                            </li>
+                        </ul>
+                        <p v-else class="text-sm text-zinc-500">{{ t('No domains yet.') }}</p>
+
+                        <Form
+                            v-if="canManage"
+                            :action="`/websites/${website.id}/domains`"
+                            method="post"
+                            class="mt-3 flex flex-wrap items-end gap-2"
+                            v-slot="{ errors, processing }"
+                        >
+                            <div class="flex-1 space-y-1">
+                                <label :for="`domain-${website.id}`" class="block text-xs font-medium text-zinc-600">{{
+                                    t('Add domain')
+                                }}</label>
+                                <input
+                                    :id="`domain-${website.id}`"
+                                    name="name"
+                                    type="text"
+                                    placeholder="example.com"
+                                    required
+                                    class="block w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+                                />
+                                <p v-if="errors.name" class="text-sm text-red-600">{{ errors.name }}</p>
+                            </div>
+                            <select name="kind" class="rounded-lg border border-zinc-300 px-3 py-2 text-sm">
+                                <option value="alias">alias</option>
+                                <option value="primary">primary</option>
+                                <option value="subdomain">subdomain</option>
+                            </select>
+                            <Button type="submit" variant="secondary" :disabled="processing">{{ t('Add') }}</Button>
+                        </Form>
+                    </div>
+                    <div class="text-sm text-zinc-600">
+                        <h3 class="mb-2 text-sm font-semibold text-zinc-900">{{ t('Web server') }}</h3>
+                        <p>
+                            {{ t('Nginx and PHP-FPM configuration is generated from the website type and runtime.') }}
+                        </p>
+                        <p v-if="website.php_version" class="mt-1 text-xs">{{ t('PHP') }} {{ website.php_version }}</p>
+                        <p v-if="website.upstream_port" class="mt-1 text-xs">
+                            {{ t('Upstream port') }} {{ website.upstream_port }}
+                        </p>
+                    </div>
+                </div>
+            </article>
+        </div>
+    </PanelLayout>
+</template>
