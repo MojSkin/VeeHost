@@ -1,4 +1,5 @@
 use app::models::{Role, Translation, User};
+use app::support::locales;
 use app::support::permissions as catalog;
 use laravel::model::create;
 use laravel::testing::prelude::*;
@@ -148,6 +149,175 @@ async fn administrators_can_view_and_save_translation_overrides(app: Application
     assert!(
         Translation::query()
             .filter(Translation::locale.eq("en") & Translation::key.eq("Dashboard"))
+            .first()
+            .await?
+            .is_none()
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn administrators_can_create_a_language_with_calendar_and_direction(app: Application) -> laravel::Result<()> {
+    let user = admin().await?;
+
+    app.post("/admin/translations/locale")
+        .acting_as(&user)
+        .form([
+            ("code", "ku"),
+            ("name", "Kurdish"),
+            ("calendar", "jalali"),
+            ("direction", "rtl"),
+        ])
+        .await
+        .assert_redirect_to("/admin/translations?locale=ku");
+
+    let name = Translation::query()
+        .filter(Translation::locale.eq("ku") & Translation::key.eq("language_name"))
+        .first_or_fail()
+        .await?;
+    assert_eq!(name.value, "Kurdish");
+
+    let calendar = Translation::query()
+        .filter(Translation::locale.eq("ku") & Translation::key.eq("calendar"))
+        .first_or_fail()
+        .await?;
+    assert_eq!(calendar.value, "jalali");
+
+    let direction = Translation::query()
+        .filter(Translation::locale.eq("ku") & Translation::key.eq("direction"))
+        .first_or_fail()
+        .await?;
+    assert_eq!(direction.value, "rtl");
+
+    let available = locales::available().await?;
+    let ku = available.iter().find(|locale| locale.code == "ku").expect("ku locale");
+    assert_eq!(ku.name, "Kurdish");
+    assert_eq!(ku.calendar, "jalali");
+    assert_eq!(ku.direction, "rtl");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn administrators_can_edit_a_language_calendar_and_direction(app: Application) -> laravel::Result<()> {
+    let user = admin().await?;
+
+    app.post("/admin/translations/locale")
+        .acting_as(&user)
+        .form([
+            ("code", "ku"),
+            ("name", "Kurdish"),
+            ("calendar", "jalali"),
+            ("direction", "rtl"),
+        ])
+        .await
+        .assert_redirect();
+
+    app.post("/admin/translations/locale")
+        .acting_as(&user)
+        .form([
+            ("code", "ku"),
+            ("name", "Kurdish (edited)"),
+            ("calendar", "gregorian"),
+            ("direction", "ltr"),
+        ])
+        .await
+        .assert_redirect_to("/admin/translations?locale=ku");
+
+    let calendar = Translation::query()
+        .filter(Translation::locale.eq("ku") & Translation::key.eq("calendar"))
+        .first_or_fail()
+        .await?;
+    assert_eq!(calendar.value, "gregorian");
+
+    let direction = Translation::query()
+        .filter(Translation::locale.eq("ku") & Translation::key.eq("direction"))
+        .first_or_fail()
+        .await?;
+    assert_eq!(direction.value, "ltr");
+
+    let name = Translation::query()
+        .filter(Translation::locale.eq("ku") & Translation::key.eq("language_name"))
+        .first_or_fail()
+        .await?;
+    assert_eq!(name.value, "Kurdish (edited)");
+
+    let available = locales::available().await?;
+    let ku = available.iter().find(|locale| locale.code == "ku").expect("ku locale");
+    assert_eq!(ku.calendar, "gregorian");
+    assert_eq!(ku.direction, "ltr");
+    assert_eq!(ku.name, "Kurdish (edited)");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn administrators_can_delete_a_language(app: Application) -> laravel::Result<()> {
+    let user = admin().await?;
+
+    app.post("/admin/translations/locale")
+        .acting_as(&user)
+        .form([
+            ("code", "ku"),
+            ("name", "Kurdish"),
+            ("calendar", "jalali"),
+            ("direction", "rtl"),
+        ])
+        .await
+        .assert_redirect();
+
+    app.post("/admin/translations/locale/delete")
+        .acting_as(&user)
+        .form([("code", "ku")])
+        .await
+        .assert_redirect_to("/admin/translations");
+
+    assert!(
+        Translation::query()
+            .filter(Translation::locale.eq("ku"))
+            .first()
+            .await?
+            .is_none()
+    );
+
+    let available = locales::available().await?;
+    assert!(available.iter().all(|locale| locale.code != "ku"));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn invalid_language_calendar_and_direction_are_rejected(app: Application) -> laravel::Result<()> {
+    let user = admin().await?;
+
+    app.post("/admin/translations/locale")
+        .acting_as(&user)
+        .from("/admin/translations")
+        .form([
+            ("code", "ku"),
+            ("name", "Kurdish"),
+            ("calendar", "mayan"),
+            ("direction", "rtl"),
+        ])
+        .await
+        .assert_redirect_back_with_errors(&["calendar"]);
+
+    app.post("/admin/translations/locale")
+        .acting_as(&user)
+        .from("/admin/translations")
+        .form([
+            ("code", "ku2"),
+            ("name", "Kurdish2"),
+            ("calendar", "gregorian"),
+            ("direction", "sideways"),
+        ])
+        .await
+        .assert_redirect_back_with_errors(&["direction"]);
+
+    assert!(
+        Translation::query()
+            .filter(Translation::locale.eq("ku"))
             .first()
             .await?
             .is_none()
