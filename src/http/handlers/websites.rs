@@ -1,11 +1,12 @@
 use laravel::inertia::{self, Page, props};
 use laravel::model::{create, update};
 use laravel::prelude::*;
+use laravel::time::Timestamp;
 use laravel::validation::invalid;
 use serde::Serialize;
 use serde_json::json;
 
-use crate::models::{Domain, Node, RuntimeProfile, User, Website, WebsitePolicy};
+use crate::models::{Domain, Node, RuntimeProfile, SslCertificate, User, Website, WebsitePolicy};
 use crate::support::{access, audit, hosting, permissions, web_server};
 
 #[derive(Serialize)]
@@ -15,6 +16,9 @@ pub struct DomainRow {
     pub kind: String,
     pub status: String,
     pub ssl_enabled: bool,
+    pub ssl_certificate_id: Option<u64>,
+    pub ssl_status: Option<String>,
+    pub ssl_expires_at: Option<Timestamp>,
 }
 
 #[derive(Serialize)]
@@ -71,6 +75,26 @@ pub async fn index(user: Authenticated<User>) -> laravel::Result<Page> {
             None => None,
         };
 
+        let mut domain_rows = Vec::with_capacity(domains.len());
+        for domain in domains {
+            let certificate = SslCertificate::query()
+                .filter(SslCertificate::domain_id.eq(domain.id))
+                .order_by(SslCertificate::id.desc())
+                .first()
+                .await?;
+
+            domain_rows.push(DomainRow {
+                id: domain.id,
+                name: domain.name,
+                kind: domain.kind,
+                status: domain.status,
+                ssl_enabled: domain.ssl_enabled,
+                ssl_certificate_id: certificate.as_ref().map(|row| row.id),
+                ssl_status: certificate.as_ref().map(|row| row.status.clone()),
+                ssl_expires_at: certificate.as_ref().and_then(|row| row.expires_at),
+            });
+        }
+
         rows.push(WebsiteRow {
             id: website.id,
             name: website.name.clone(),
@@ -83,16 +107,7 @@ pub async fn index(user: Authenticated<User>) -> laravel::Result<Page> {
             php_version: website.php_version.clone(),
             upstream_port: website.upstream_port,
             node_id: website.node_id,
-            domains: domains
-                .into_iter()
-                .map(|domain| DomainRow {
-                    id: domain.id,
-                    name: domain.name,
-                    kind: domain.kind,
-                    status: domain.status,
-                    ssl_enabled: domain.ssl_enabled,
-                })
-                .collect(),
+            domains: domain_rows,
         });
     }
 
