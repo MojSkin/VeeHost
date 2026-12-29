@@ -77,7 +77,7 @@ The control plane sets the node status to `online`, updates `last_seen_at`, stor
 
 `node_jobs` rows carry:
 
-- `kind`: one of `JOB_KINDS` in `veehost-protocol` (currently only `noop.ping`).
+- `kind`: one of `JOB_KINDS` in `veehost-protocol`.
 - `payload`: JSON text or NULL.
 - `idempotency_key`: unique per job. Used for all retry attempts of that job.
 - `attempts`, `max_attempts` (default 3), `status` (`pending`, `running`, `completed`, `failed`).
@@ -94,6 +94,12 @@ Current kinds:
 | Kind | Result |
 | --- | --- |
 | `noop.ping` | `completed`, output `{"pong":true}`, one `info` log |
+| `nginx.apply_site` | writes and validates an Nginx site config, then reloads Nginx |
+| `php_fpm.apply_pool` | writes and validates a PHP-FPM pool config |
+| `ssl.issue` | validates `domain` and optional `provider`, then runs `certbot certonly --nginx -d <domain> --non-interactive --agree-tos --keep-until-expiring` |
+| `ssl.renew` | validates `domain`, then runs `certbot renew --cert-name <domain> --non-interactive` |
+
+The SSL jobs use `VEEHOST_CERTBOT_BIN` when set, or `certbot` by default. The payload never carries keys or passwords. Job logs record only the domain and kind.
 
 ### Claim
 
@@ -113,6 +119,7 @@ Current kinds:
 - `completed` stores `output`, sets `completed_at`, and marks the job `completed`.
 - `failed` stores `error`. If `attempts < max_attempts`, the job returns to `pending` (response `will_retry: true`). After the last allowed attempt it becomes `failed` with `completed_at`.
 - Every report appends the submitted log entries and a final result entry to `node_job_logs`.
+- When an `ssl.issue` or `ssl.renew` job finishes, the control plane updates the certificate and the related `ssl_deployments` or `ssl_renewals` row. A completed job marks the certificate `issued` with a 90-day expiry. A final failure marks the certificate `failed`. A retry keeps the certificate `pending`.
 
 ## Transport and mutual TLS
 

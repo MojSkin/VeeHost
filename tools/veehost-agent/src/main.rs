@@ -451,6 +451,126 @@ fn apply_config(kind: &str, payload: &str) -> (&'static str, Option<String>, Opt
     )
 }
 
+#[derive(Deserialize)]
+struct SslPayload {
+    domain: String,
+    #[serde(default)]
+    provider: Option<String>,
+}
+
+fn valid_ssl_domain(domain: &str) -> bool {
+    let domain = domain.trim();
+
+    if domain.is_empty() || domain.len() > 253 || !domain.contains('.') {
+        return false;
+    }
+
+    domain.split('.').all(|label| {
+        !label.is_empty()
+            && label.len() <= 63
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label
+                .chars()
+                .all(|character| character.is_ascii_lowercase() || character.is_ascii_digit() || character == '-')
+    })
+}
+
+fn ssl_args(kind: &str, domain: &str) -> Vec<String> {
+    let mut args: Vec<String> = match kind {
+        "ssl.issue" => vec![
+            "certonly".to_owned(),
+            "--nginx".to_owned(),
+            "-d".to_owned(),
+            domain.to_owned(),
+            "--non-interactive".to_owned(),
+            "--agree-tos".to_owned(),
+            "--keep-until-expiring".to_owned(),
+        ],
+        _ => vec![
+            "renew".to_owned(),
+            "--cert-name".to_owned(),
+            domain.to_owned(),
+            "--non-interactive".to_owned(),
+        ],
+    };
+    args.push("--no-self-upgrade".to_owned());
+    args
+}
+
+/// Run an SSL issue or renew job through the configured certificate tool.
+fn run_ssl_job_with<F>(
+    kind: &str,
+    payload: &str,
+    runner: F,
+) -> (&'static str, Option<String>, Option<String>, Vec<JobLogEntry>)
+where
+    F: FnOnce(&str, &[String]) -> Result<(bool, String, String), String>,
+{
+    let parsed: SslPayload = match serde_json::from_str(payload) {
+        Ok(value) => value,
+        Err(_) => return failed("The SSL job payload is not valid.".to_owned()),
+    };
+
+    let domain = parsed.domain.trim().to_ascii_lowercase();
+    if !valid_ssl_domain(&domain) {
+        return failed("The SSL domain is not valid.".to_owned());
+    }
+
+    if let Some(provider) = parsed
+        .provider
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        && !provider.eq_ignore_ascii_case("letsencrypt")
+    {
+        return failed("The certificate provider is not supported.".to_owned());
+    }
+
+    let binary = std::env::var("VEEHOST_CERTBOT_BIN")
+        .ok()
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "certbot".to_owned());
+    let args = ssl_args(kind, &domain);
+
+    match runner(&binary, &args) {
+        Ok((true, stdout, _stderr)) => {
+            let detail: String = stdout.trim().chars().take(2048).collect();
+            (
+                "completed",
+                Some(json!({ "domain": domain, "kind": kind, "detail": detail }).to_string()),
+                None,
+                vec![JobLogEntry {
+                    level: "info".to_owned(),
+                    message: format!("{kind} completed for {domain}"),
+                }],
+            )
+        }
+        Ok((false, _stdout, stderr)) => {
+            let detail: String = stderr.trim().chars().take(2048).collect();
+            failed(format!("The certificate command failed: {detail}"))
+        }
+        Err(error) => failed(format!("Could not run the certificate tool: {error}")),
+    }
+}
+
+fn run_ssl_job(kind: &str, payload: &str) -> (&'static str, Option<String>, Option<String>, Vec<JobLogEntry>) {
+    run_ssl_job_with(kind, payload, |binary, args| {
+        Command::new(binary)
+            .args(args)
+            .output()
+            .map(|output| {
+                (
+                    output.status.success(),
+                    String::from_utf8_lossy(&output.stdout).into_owned(),
+                    String::from_utf8_lossy(&output.stderr).into_owned(),
+                )
+            })
+            .map_err(|error| error.to_string())
+    })
+}
+
 fn execute(kind: &str, payload: &str) -> (&'static str, Option<String>, Option<String>, Vec<JobLogEntry>) {
     if !is_supported_job_kind(kind) {
         let error = format!("Unsupported job kind: {kind}");
@@ -477,6 +597,7 @@ fn execute(kind: &str, payload: &str) -> (&'static str, Option<String>, Option<S
             }],
         ),
         "nginx.apply_site" | "php_fpm.apply_pool" => apply_config(kind, payload),
+        "ssl.issue" | "ssl.renew" => run_ssl_job(kind, payload),
         other => (
             "failed",
             None,
@@ -551,6 +672,76 @@ mod tests {
         let (status, _, error, _) = execute("shell.exec", "rm -rf /");
         assert_eq!(status, "failed");
         assert!(error.expect("error").contains("Unsupported job kind"));
+    }
+
+    #[test]
+    fn ssl_jobs_validate_payload_domain_and_provider() {
+        let (status, _, error, _) = execute("ssl.issue", "{}");
+        assert_eq!(status, "failed");
+        assert!(error.expect("error").contains("payload"));
+
+        let payload = json!({ "domain": "bad domain" }).to_string();
+        let (status, _, error, _) = execute("ssl.issue", &payload);
+        assert_eq!(status, "failed");
+        assert!(error.expect("error").contains("domain"));
+
+        let payload = json!({ "domain": "example.com", "provider": "other" }).to_string();
+        let (status, _, error, _) = execute("ssl.renew", &payload);
+        assert_eq!(status, "failed");
+        assert!(error.expect("error").contains("provider"));
+    }
+
+    #[test]
+    fn ssl_jobs_run_certbot_commands_for_issue_and_renew() {
+        let issue_payload = json!({
+            "certificate_id": 1,
+            "website_id": 2,
+            "domain_id": 3,
+            "domain": "Example.COM",
+            "provider": "letsencrypt"
+        })
+        .to_string();
+
+        let (status, output, error, logs) = run_ssl_job_with("ssl.issue", &issue_payload, |binary, args| {
+            assert!(!binary.is_empty());
+            assert_eq!(args[0], "certonly");
+            assert!(args.contains(&"--nginx".to_owned()));
+            assert!(args.contains(&"example.com".to_owned()));
+            assert!(args.contains(&"--non-interactive".to_owned()));
+            Ok((true, "issued".to_owned(), String::new()))
+        });
+        assert_eq!(status, "completed");
+        assert!(output.expect("output").contains("example.com"));
+        assert!(error.is_none());
+        assert_eq!(logs.len(), 1);
+
+        let renew_payload = json!({ "certificate_id": 1, "domain": "example.com" }).to_string();
+        let (status, output, error, logs) = run_ssl_job_with("ssl.renew", &renew_payload, |_binary, args| {
+            assert_eq!(args[0], "renew");
+            assert!(args.contains(&"--cert-name".to_owned()));
+            assert!(args.contains(&"example.com".to_owned()));
+            Ok((true, "renewed".to_owned(), String::new()))
+        });
+        assert_eq!(status, "completed");
+        assert!(output.expect("output").contains("renewed"));
+        assert!(error.is_none());
+        assert_eq!(logs.len(), 1);
+
+        let (status, output, error, _) = run_ssl_job_with("ssl.issue", &issue_payload, |_binary, _args| {
+            Ok((false, String::new(), "certificate failed".to_owned()))
+        });
+        assert_eq!(status, "failed");
+        assert!(output.is_none());
+        assert!(error.expect("error").contains("certificate failed"));
+
+        let (status, _, error, _) =
+            run_ssl_job_with(
+                "ssl.issue",
+                &issue_payload,
+                |_binary, _args| Err("not found".to_owned()),
+            );
+        assert_eq!(status, "failed");
+        assert!(error.expect("error").contains("not found"));
     }
 
     #[test]

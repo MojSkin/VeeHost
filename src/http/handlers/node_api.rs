@@ -571,12 +571,25 @@ pub async fn complete_job(agent: Section<Agent>, request: Request) -> laravel::R
     })
     .await?;
 
+    let kind = job.kind.clone();
+    let job_payload = job.payload.clone();
+
     update!(job {
         status,
         output,
         error,
         completed_at,
     })
+    .await?;
+
+    crate::support::ssl::apply_job_result(
+        &kind,
+        job_payload.as_deref(),
+        status == "completed",
+        will_retry,
+        job.output.as_deref(),
+        job.error.as_deref(),
+    )
     .await?;
 
     Ok(Json(json!(CompleteJobResponse {
