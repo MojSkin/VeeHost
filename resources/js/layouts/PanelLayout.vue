@@ -182,6 +182,12 @@ const groups = computed<NavGroup[]>(() => [
                 active: isActive('/settings/security'),
                 icon: 'security',
             },
+            {
+                href: '/settings/tokens',
+                label: t('API tokens'),
+                active: isActive('/settings/tokens'),
+                icon: 'security',
+            },
         ],
     },
 ]);

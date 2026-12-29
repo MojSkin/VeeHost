@@ -2,6 +2,7 @@ use std::net::IpAddr;
 
 use laravel::model::{create, update};
 use laravel::prelude::*;
+use laravel::time::{Timestamp, ToSpan};
 use laravel::validation::invalid;
 use laravel::{cache, hash};
 use serde::de::DeserializeOwned;
@@ -352,6 +353,33 @@ pub async fn claim_job(agent: Section<Agent>, request: Request) -> laravel::Resu
     .await?;
 
     let seed = signing_seed(&agent)?;
+    let now: Timestamp = laravel::now().into();
+
+    // Return stale running jobs to the queue when their lease has expired.
+    let running = NodeJob::query()
+        .filter(NodeJob::node_id.eq(node.id) & NodeJob::status.eq("running"))
+        .order_by(NodeJob::id.asc())
+        .get()
+        .await?;
+    for mut stale in running {
+        if let Some(lease_expires_at) = stale.available_at
+            && lease_expires_at <= now
+        {
+            create!(NodeJobLog {
+                node_job_id: stale.id,
+                level: "warn",
+                message: "Job lease expired; returning the job to the queue.",
+                created_at: Some(laravel::now()),
+            })
+            .await?;
+            update!(stale {
+                status: "pending",
+                available_at: None::<Timestamp>,
+                signature: None::<String>,
+            })
+            .await?;
+        }
+    }
 
     let pending = NodeJob::query()
         .filter(NodeJob::node_id.eq(node.id) & NodeJob::status.eq("pending"))
@@ -402,6 +430,7 @@ pub async fn claim_job(agent: Section<Agent>, request: Request) -> laravel::Resu
             attempts,
             idempotency_key: Some(idempotency_key.clone()),
             signature: Some(signature.clone()),
+            available_at: Some(now + ToSpan::minutes(15)),
         })
         .await?;
 
@@ -569,6 +598,7 @@ pub async fn complete_job(agent: Section<Agent>, request: Request) -> laravel::R
         output,
         error,
         completed_at,
+        available_at: None::<Timestamp>,
     })
     .await?;
 

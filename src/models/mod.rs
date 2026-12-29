@@ -1,3 +1,4 @@
+mod api_token;
 mod audit_log;
 mod cron_job;
 mod database;
@@ -51,6 +52,7 @@ mod website_release;
 mod website_runtime_setting;
 mod website_web_server_config;
 
+pub use api_token::ApiToken;
 pub use audit_log::AuditLog;
 pub use cron_job::CronJob;
 pub use database::Database;

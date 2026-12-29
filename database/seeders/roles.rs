@@ -31,6 +31,17 @@ pub async fn roles() -> laravel::Result<()> {
     )
     .await?;
 
+    let super_admin = Role::update_or_create(
+        Role::name.eq(catalog::SUPER_ADMIN_ROLE),
+        create!(Role {
+            label: "Super administrator",
+            description: Some("Protected role with every permission.".to_owned()),
+            is_system: true,
+            ..
+        }),
+    )
+    .await?;
+
     let customer = Role::update_or_create(
         Role::name.eq(catalog::CUSTOMER_ROLE),
         create!(Role {
@@ -53,6 +64,7 @@ pub async fn roles() -> laravel::Result<()> {
         .filter_map(|definition| ids.get(definition.name).copied())
         .collect();
     admin.permissions().sync(&admin_ids).await?;
+    super_admin.permissions().sync(&admin_ids).await?;
 
     let customer_ids: Vec<u64> = catalog::CUSTOMER_PERMISSIONS
         .iter()
