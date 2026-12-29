@@ -9,6 +9,7 @@ pub mod node_api;
 pub mod nodes;
 pub mod passwords;
 pub mod security;
+pub mod ssl;
 pub mod translations;
 pub mod two_factor;
 pub mod website_settings;
