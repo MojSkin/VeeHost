@@ -97,13 +97,23 @@ pub fn site_root(website: &Website) -> String {
         "/home/veehost/tenants/{}/sites/{}/current",
         website.tenant_id, website.id
     );
-    let root = website.document_root.trim_matches('/');
+    join_document_root(&base, &website.document_root)
+}
+
+fn join_document_root(base: &str, document_root: &str) -> String {
+    let root = document_root.trim().trim_matches('/');
 
     if root.is_empty() || root == "." {
-        base
+        base.to_owned()
     } else {
         format!("{base}/{root}")
     }
+}
+
+/// Root folder for an active release, keeping the website's relative document root.
+pub fn release_site_root(website: &Website, release_path: &str) -> String {
+    let base = release_path.trim().trim_end_matches(['/', '\\']);
+    join_document_root(base, &website.document_root)
 }
 
 pub fn site_base_path(website: &Website) -> String {
@@ -149,9 +159,7 @@ pub fn certificate_paths(domain: &str) -> (String, String) {
     (format!("{base}/fullchain.pem"), format!("{base}/privkey.pem"))
 }
 
-fn render_server(website: &Website, names: &str, listen: &str) -> String {
-    let root = site_root(website);
-
+fn render_server(website: &Website, names: &str, listen: &str, root: &str) -> String {
     match website.website_type.as_str() {
         "wordpress" => {
             let version = website.php_version.as_deref().unwrap_or("8.3");
@@ -182,12 +190,10 @@ fn render_server(website: &Website, names: &str, listen: &str) -> String {
     }
 }
 
-/// Render the Nginx site config. All values come from validated fields.
-/// Active domains with SSL enabled also get a `listen 443 ssl` server block.
-pub fn render_nginx(website: &Website, domains: &[Domain]) -> String {
+fn render_nginx_with_root(website: &Website, domains: &[Domain], root: &str) -> String {
     let headers = "# Managed by VeeHost. Do not edit by hand.\n";
     let names = server_names(website, domains);
-    let mut config = format!("{headers}{}", render_server(website, &names, "    listen 80;\n"));
+    let mut config = format!("{headers}{}", render_server(website, &names, "    listen 80;\n", root));
 
     for domain in domains
         .iter()
@@ -197,14 +203,24 @@ pub fn render_nginx(website: &Website, domains: &[Domain]) -> String {
         let listen =
             format!("    listen 443 ssl;\n    ssl_certificate {certificate};\n    ssl_certificate_key {key};\n");
         config.push('\n');
-        config.push_str(&render_server(website, &domain.name, &listen));
+        config.push_str(&render_server(website, &domain.name, &listen, root));
     }
 
     config
 }
 
-/// Render a dedicated PHP-FPM pool for PHP and Laravel sites. Static sites get no pool.
-pub fn render_php_fpm(website: &Website) -> Option<String> {
+/// Render the Nginx site config. All values come from validated fields.
+/// Active domains with SSL enabled also get a `listen 443 ssl` server block.
+pub fn render_nginx(website: &Website, domains: &[Domain]) -> String {
+    render_nginx_with_root(website, domains, &site_root(website))
+}
+
+/// Render Nginx with the root folder of the active release and the relative document root.
+pub fn render_nginx_for_release(website: &Website, domains: &[Domain], release_path: &str) -> String {
+    render_nginx_with_root(website, domains, &release_site_root(website, release_path))
+}
+
+fn render_php_fpm_with_root(website: &Website, root: &str) -> Option<String> {
     if !matches!(website.website_type.as_str(), "php" | "laravel" | "wordpress") {
         return None;
     }
@@ -216,8 +232,18 @@ pub fn render_php_fpm(website: &Website) -> Option<String> {
     Some(format!(
         "; Managed by VeeHost. Do not edit by hand.\n[veehost-{slug}]\nuser = {user}\ngroup = {user}\nlisten = {socket}\nlisten.owner = www-data\nlisten.group = www-data\nlisten.mode = 0660\npm = dynamic\npm.max_children = 10\npm.start_servers = 2\npm.min_spare_servers = 1\npm.max_spare_servers = 3\nchdir = {root}\n",
         slug = website.slug,
-        root = site_root(website),
+        root = root,
     ))
+}
+
+/// Render a dedicated PHP-FPM pool for PHP and Laravel sites. Static sites get no pool.
+pub fn render_php_fpm(website: &Website) -> Option<String> {
+    render_php_fpm_with_root(website, &site_root(website))
+}
+
+/// Render the PHP-FPM pool with the active release root folder.
+pub fn render_php_fpm_for_release(website: &Website, release_path: &str) -> Option<String> {
+    render_php_fpm_with_root(website, &release_site_root(website, release_path))
 }
 
 pub fn checksum(config: &str) -> String {

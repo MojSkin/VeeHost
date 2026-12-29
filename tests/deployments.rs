@@ -1,4 +1,4 @@
-use app::models::{Role, Tenant, User, Website, WebsiteRelease};
+use app::models::{Role, Tenant, User, Website, WebsiteRelease, WebsiteWebServerConfig};
 use app::support::permissions as catalog;
 use laravel::http::client::Attachment;
 use laravel::model::create;
@@ -58,6 +58,15 @@ fn make_zip_bytes() -> Vec<u8> {
     zip.finish().unwrap().into_inner()
 }
 
+fn make_zip_with(path: &str, content: &[u8]) -> Vec<u8> {
+    let cursor = Cursor::new(Vec::new());
+    let mut zip = zip::ZipWriter::new(cursor);
+    let options = zip::write::SimpleFileOptions::default();
+    zip.start_file(path, options).unwrap();
+    zip.write_all(content).unwrap();
+    zip.finish().unwrap().into_inner()
+}
+
 fn make_git_repo() -> String {
     let dir = std::env::temp_dir().join(format!("veehost-test-repo-{}-{}", std::process::id(), unique_id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -92,6 +101,65 @@ async fn zip_deploy_creates_an_active_release(app: Application) -> laravel::Resu
     assert!(std::path::Path::new(&releases[0].path).join("index.html").exists());
     let website = Website::query().filter(Website::id.eq(website.id)).first_or_fail().await?;
     assert_eq!(website.document_root, "public");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn deploy_and_rollback_serve_the_active_release_with_the_relative_document_root(
+    app: Application,
+) -> laravel::Result<()> {
+    let user = admin().await?;
+    let website = site(&user).await?;
+
+    app.post(format!("/websites/{}/deploy/zip", website.id))
+        .acting_as(&user)
+        .attach("zip_file", Attachment::from_data(make_zip_with("public/index.html", b"first"), "first.zip"))
+        .await
+        .assert_redirect_to(&format!("/websites/{}/releases", website.id));
+    let first = WebsiteRelease::query()
+        .filter(WebsiteRelease::website_id.eq(website.id))
+        .order_by(WebsiteRelease::id.asc())
+        .first_or_fail()
+        .await?;
+    assert!(std::path::Path::new(&first.path).join("public/index.html").exists());
+
+    app.post(format!("/websites/{}/deploy/zip", website.id))
+        .acting_as(&user)
+        .attach("zip_file", Attachment::from_data(make_zip_with("public/index.html", b"second"), "second.zip"))
+        .await
+        .assert_redirect_to(&format!("/websites/{}/releases", website.id));
+    let second = WebsiteRelease::query()
+        .filter(WebsiteRelease::website_id.eq(website.id))
+        .order_by(WebsiteRelease::id.desc())
+        .first_or_fail()
+        .await?;
+    assert_ne!(first.path, second.path);
+
+    let website = Website::query().filter(Website::id.eq(website.id)).first_or_fail().await?;
+    assert_eq!(website.document_root, "public");
+    let nginx = WebsiteWebServerConfig::query()
+        .filter(WebsiteWebServerConfig::website_id.eq(website.id) & WebsiteWebServerConfig::engine.eq("nginx"))
+        .order_by(WebsiteWebServerConfig::version.desc())
+        .first_or_fail()
+        .await?;
+    assert!(nginx.config.contains(&format!("root {}/public;", second.path)));
+    assert!(!nginx.config.contains("root /home/veehost/tenants/"));
+
+    app.post(format!("/websites/{}/releases/{}/rollback", website.id, first.id))
+        .acting_as(&user)
+        .await
+        .assert_redirect_to(&format!("/websites/{}/releases", website.id));
+
+    let website = Website::query().filter(Website::id.eq(website.id)).first_or_fail().await?;
+    assert_eq!(website.document_root, "public");
+    let nginx = WebsiteWebServerConfig::query()
+        .filter(WebsiteWebServerConfig::website_id.eq(website.id) & WebsiteWebServerConfig::engine.eq("nginx"))
+        .order_by(WebsiteWebServerConfig::version.desc())
+        .first_or_fail()
+        .await?;
+    assert!(nginx.config.contains(&format!("root {}/public;", first.path)));
+    assert!(!nginx.config.contains(&format!("root {}/public;", second.path)));
 
     Ok(())
 }

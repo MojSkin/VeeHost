@@ -75,8 +75,21 @@ async fn active_release_path(website_id: u64) -> laravel::Result<Option<String>>
 }
 
 fn host_root(config_root: Option<&str>, website: &Website, active_release: Option<&str>) -> String {
+    if let Some(base) = config_root.map(str::trim).filter(|value| !value.is_empty()) {
+        let mirror = file_manager::host_path(Some(base), &file_manager::site_root(website));
+        if std::path::Path::new(&mirror).is_dir() {
+            return mirror;
+        }
+        if let Some(release) = active_release.map(str::trim).filter(|value| !value.is_empty())
+            && std::path::Path::new(release).is_dir()
+        {
+            return release.to_owned();
+        }
+        return mirror;
+    }
+
     file_manager::host_root(
-        config_root,
+        None,
         &file_manager::site_root(website),
         active_release,
         &file_manager::local_site_root(website),

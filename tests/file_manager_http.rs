@@ -1,8 +1,8 @@
 use std::fs;
 use std::path::PathBuf;
 
-use app::models::{AuditLog, Role, Tenant, User, Website};
-use app::support::file_manager;
+use app::models::{AuditLog, Role, Tenant, User, Website, WebsiteRelease};
+use app::support::{deployments, file_manager};
 use app::support::permissions as catalog;
 use laravel::model::create;
 use laravel::testing::prelude::*;
@@ -262,6 +262,55 @@ async fn website_files_can_be_edited_safely_with_path_checks_and_audit(app: Appl
             .contains("public/index.html")
     }));
 
+    reset_test_files();
+    Ok(())
+}
+
+#[laravel::test]
+async fn local_file_manager_falls_back_to_the_active_release_when_no_mirror_exists(
+    app: Application,
+) -> laravel::Result<()> {
+    let _guard = FILES_LOCK.lock().await;
+    reset_test_files();
+
+    let user = customer().await?;
+    let website = site(&user).await?;
+
+    // The configured mirror folder for this site does not exist, so the file manager must use
+    // the active release on local disk.
+    let release_dir = deployments::release_root(website.tenant_id, website.id).join("release-fallback");
+    let release_file = release_dir.join("public/index.html");
+    fs::create_dir_all(release_file.parent().expect("release public dir")).expect("create release dir");
+    fs::write(&release_file, "<h1>From release</h1>").expect("write release file");
+
+    create!(WebsiteRelease {
+        website_id: website.id,
+        version: "release-fallback",
+        path: release_dir.to_string_lossy().to_string(),
+        commit_hash: None,
+        status: "active",
+        deployed_at: Some(laravel::now()),
+    })
+    .await?;
+
+    let page = app
+        .get(format!("/websites/{}/files?path=public/index.html", website.id))
+        .acting_as(&user)
+        .await
+        .assert_inertia();
+    assert_eq!(
+        page.prop("file.content").and_then(|value| value.as_str()),
+        Some("<h1>From release</h1>")
+    );
+
+    app.post(format!("/websites/{}/files/write", website.id))
+        .acting_as(&user)
+        .form([("path", "public/index.html"), ("content", "<h1>Updated release</h1>")])
+        .await
+        .assert_redirect_to(format!("/websites/{}/files?path=public", website.id));
+    assert_eq!(fs::read_to_string(&release_file).expect("read updated release file"), "<h1>Updated release</h1>");
+
+    let _ = fs::remove_dir_all(release_dir);
     reset_test_files();
     Ok(())
 }
