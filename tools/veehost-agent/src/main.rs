@@ -1303,7 +1303,7 @@ mod tests {
     }
 
     #[test]
-    fn database_jobs_build_postgresql_and_mysql_sql_without_leaking_passwords() {
+    fn database_jobs_build_postgresql_mysql_and_mariadb_sql_without_leaking_passwords() {
         let cases = vec![
             (
                 "database.create",
@@ -1318,8 +1318,20 @@ mod tests {
                 "--batch",
             ),
             (
+                "database.create",
+                json!({ "engine": "mariadb", "name": "shop" }).to_string(),
+                "CREATE DATABASE IF NOT EXISTS `shop` CHARACTER SET utf8mb4;",
+                "--batch",
+            ),
+            (
                 "database.delete",
                 json!({ "engine": "mysql", "name": "shop" }).to_string(),
+                "DROP DATABASE IF EXISTS `shop`;",
+                "--batch",
+            ),
+            (
+                "database.delete",
+                json!({ "engine": "mariadb", "name": "shop" }).to_string(),
                 "DROP DATABASE IF EXISTS `shop`;",
                 "--batch",
             ),
@@ -1342,8 +1354,20 @@ mod tests {
                 "--batch",
             ),
             (
+                "database_user.create",
+                json!({ "engine": "mariadb", "username": "shop_user", "host": "%", "password": "s3cret!" }).to_string(),
+                "CREATE USER IF NOT EXISTS 'shop_user'@'%' IDENTIFIED BY 's3cret!';",
+                "--batch",
+            ),
+            (
                 "database_user.delete",
                 json!({ "engine": "mysql", "username": "shop_user", "host": "localhost" }).to_string(),
+                "DROP USER IF EXISTS 'shop_user'@'localhost';",
+                "--batch",
+            ),
+            (
+                "database_user.delete",
+                json!({ "engine": "mariadb", "username": "shop_user", "host": "localhost" }).to_string(),
                 "DROP USER IF EXISTS 'shop_user'@'localhost';",
                 "--batch",
             ),
@@ -1356,6 +1380,12 @@ mod tests {
             (
                 "database_user.rotate_password",
                 json!({ "engine": "mysql", "username": "shop_user", "host": "%", "password": "s3cret!" }).to_string(),
+                "ALTER USER 'shop_user'@'%' IDENTIFIED BY 's3cret!';",
+                "--batch",
+            ),
+            (
+                "database_user.rotate_password",
+                json!({ "engine": "mariadb", "username": "shop_user", "host": "%", "password": "s3cret!" }).to_string(),
                 "ALTER USER 'shop_user'@'%' IDENTIFIED BY 's3cret!';",
                 "--batch",
             ),
@@ -1373,6 +1403,13 @@ mod tests {
                 "--batch",
             ),
             (
+                "database_grant.add",
+                json!({ "engine": "mariadb", "name": "shop", "username": "shop_user", "privilege": "write" })
+                    .to_string(),
+                "GRANT INSERT, UPDATE, DELETE ON `shop`.* TO 'shop_user'@'localhost';",
+                "--batch",
+            ),
+            (
                 "database_grant.revoke",
                 json!({ "engine": "postgresql", "database": "app_db", "username": "app_user", "privilege": "all" })
                     .to_string(),
@@ -1382,6 +1419,13 @@ mod tests {
             (
                 "database_grant.revoke",
                 json!({ "engine": "mysql", "database": "shop", "username": "shop_user", "privilege": "read" })
+                    .to_string(),
+                "REVOKE SELECT ON `shop`.* FROM 'shop_user'@'localhost';",
+                "--batch",
+            ),
+            (
+                "database_grant.revoke",
+                json!({ "engine": "mariadb", "database": "shop", "username": "shop_user", "privilege": "read" })
                     .to_string(),
                 "REVOKE SELECT ON `shop`.* FROM 'shop_user'@'localhost';",
                 "--batch",
