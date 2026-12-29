@@ -91,7 +91,7 @@ async fn zip_deploy_creates_an_active_release(app: Application) -> laravel::Resu
     assert_eq!(releases[0].status, "active");
     assert!(std::path::Path::new(&releases[0].path).join("index.html").exists());
     let website = Website::query().filter(Website::id.eq(website.id)).first_or_fail().await?;
-    assert_eq!(website.document_root, releases[0].path);
+    assert_eq!(website.document_root, "public");
 
     Ok(())
 }
@@ -154,7 +154,7 @@ async fn rollback_restores_a_previous_release(app: Application) -> laravel::Resu
         .await?;
     assert_eq!(active.id, first.id);
     let website = Website::query().filter(Website::id.eq(website.id)).first_or_fail().await?;
-    assert_eq!(website.document_root, first.path);
+    assert_eq!(website.document_root, "public");
 
     Ok(())
 }

@@ -1,11 +1,9 @@
 use laravel::http::UploadedFile;
 use laravel::inertia::{self, Page, props};
-use laravel::model::{create, update};
 use laravel::prelude::*;
-use laravel::validation::invalid;
 use serde::Serialize;
 
-use crate::models::{Tenant, User, Website, WebsiteDeployment, WebsiteRelease};
+use crate::models::{Tenant, User, Website, WebsiteRelease};
 use crate::support::{access, audit, deployments, hosting, permissions};
 
 #[derive(Serialize)]
@@ -84,8 +82,6 @@ pub async fn deploy_zip(
     };
 
     let release = deployments::deploy_zip(&website, &tenant, &uploaded_path).await?;
-    let release_path = release.path.clone();
-    update!(website { document_root: &release_path }).await?;
     hosting::sync_web_server(&mut website).await?;
 
     audit::record(Some(&user), "websites.deployed_zip", &format!("Deployed zip release {} for website {}", release.version, website.name)).await?;
@@ -110,8 +106,6 @@ pub async fn deploy_git(
 
     let tenant = Tenant::query().filter(Tenant::id.eq(website.tenant_id)).first().await?.unwrap();
     let release = deployments::deploy_git(&website, &tenant, form.repo_url.trim()).await?;
-    let release_path = release.path.clone();
-    update!(website { document_root: &release_path }).await?;
     hosting::sync_web_server(&mut website).await?;
 
     audit::record(Some(&user), "websites.deployed_git", &format!("Deployed git release {} for website {}", release.version, website.name)).await?;
@@ -134,8 +128,6 @@ pub async fn rollback(
     }
 
     let release = deployments::rollback(&website, release_id).await?;
-    let release_path = release.path.clone();
-    update!(website { document_root: &release_path }).await?;
     hosting::sync_web_server(&mut website).await?;
 
     audit::record(Some(&user), "websites.rollback", &format!("Rolled back to release {} for website {}", release.version, website.name)).await?;

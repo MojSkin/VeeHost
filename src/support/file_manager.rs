@@ -1,4 +1,5 @@
 use std::fs;
+use std::path::Path;
 
 use serde::Serialize;
 
@@ -11,6 +12,41 @@ pub const MAX_TEXT_BYTES: u64 = 1024 * 1024;
 /// Root folder the file manager may touch for a website: the active release directory.
 pub fn site_root(website: &Website) -> String {
     format!("{}/current", web_server::site_base_path(website))
+}
+
+/// Local storage folder for a website when the standard `/home/veehost` layout is not available.
+pub fn local_site_root(website: &Website) -> String {
+    format!(
+        "storage/app/tenants/{}/sites/{}/current",
+        website.tenant_id, website.id
+    )
+}
+
+/// Pick the host folder for a website.
+///
+/// The configured mirror base wins (tests and local development). Otherwise the standard host
+/// layout is used when it exists, then the active local release, then a local storage folder.
+pub fn host_root(
+    mirror_base: Option<&str>,
+    logical_root: &str,
+    active_release: Option<&str>,
+    local_fallback: &str,
+) -> String {
+    if let Some(base) = mirror_base.map(str::trim).filter(|value| !value.is_empty()) {
+        return host_path(Some(base), logical_root);
+    }
+
+    if Path::new(logical_root).is_dir() {
+        return logical_root.to_owned();
+    }
+
+    if let Some(release) = active_release.map(str::trim).filter(|value| !value.is_empty())
+        && Path::new(release).is_dir()
+    {
+        return release.to_owned();
+    }
+
+    local_fallback.to_owned()
 }
 
 /// A single file or folder name inside a directory.
@@ -281,6 +317,22 @@ mod tests {
         assert!(is_private_file_name("data.sqlite"));
         assert!(is_private_file_name("dump.SQL"));
         assert!(!is_private_file_name("index.php"));
+    }
+
+    #[test]
+    fn host_root_uses_mirror_release_or_local_fallback() {
+        assert_eq!(
+            host_root(Some("/tmp/veehost"), "/home/veehost/site", Some("storage/app/release"), "storage/app/local"),
+            "/tmp/veehost/home/veehost/site"
+        );
+        assert_eq!(
+            host_root(None, "/definitely/missing/standard/root", Some("."), "storage/app/local"),
+            "."
+        );
+        assert_eq!(
+            host_root(None, "/definitely/missing/standard/root", Some("/definitely/missing/release"), "storage/app/local"),
+            "storage/app/local"
+        );
     }
 
     #[test]

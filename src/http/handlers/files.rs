@@ -1,4 +1,5 @@
 use std::fs;
+use std::path::PathBuf;
 
 use laravel::config::Section;
 use laravel::inertia::{self, Page, props};
@@ -8,7 +9,7 @@ use serde::Serialize;
 use serde_json::json;
 
 use crate::config::services::FileManager;
-use crate::models::{User, Website, WebsitePolicy};
+use crate::models::{User, Website, WebsitePolicy, WebsiteRelease};
 use crate::support::{access, audit, file_manager, permissions};
 
 #[laravel::query]
@@ -63,6 +64,33 @@ async fn editable_website(user: &User, website_id: u64) -> laravel::Result<Websi
     Ok(website)
 }
 
+async fn active_release_path(website_id: u64) -> laravel::Result<Option<String>> {
+    let release = WebsiteRelease::query()
+        .filter(WebsiteRelease::website_id.eq(website_id) & WebsiteRelease::status.eq("active"))
+        .order_by(WebsiteRelease::id.desc())
+        .first()
+        .await?;
+
+    Ok(release.map(|row| row.path))
+}
+
+fn host_root(config_root: Option<&str>, website: &Website, active_release: Option<&str>) -> String {
+    file_manager::host_root(
+        config_root,
+        &file_manager::site_root(website),
+        active_release,
+        &file_manager::local_site_root(website),
+    )
+}
+
+fn host_path(host_root: &str, relative: &str) -> PathBuf {
+    if relative.is_empty() {
+        PathBuf::from(host_root)
+    } else {
+        PathBuf::from(host_root).join(relative)
+    }
+}
+
 /// Browse a folder or read a text file inside the active release directory.
 pub async fn index(
     config: Section<FileManager>,
@@ -81,44 +109,50 @@ pub async fn index(
     }
 
     let logical_root = file_manager::site_root(&website);
-    let Some(logical) = file_manager::resolve_inside(&logical_root, &relative) else {
+    if file_manager::resolve_inside(&logical_root, &relative).is_none() {
         return Err(laravel::abort_with(422, "The path is not allowed."));
-    };
-    let host = file_manager::host_path(config.root.as_deref(), &logical);
+    }
+
+    let release = active_release_path(website.id).await?;
+    let root = host_root(config.root.as_deref(), &website, release.as_deref());
+    let host = host_path(&root, &relative);
 
     let metadata = match fs::symlink_metadata(&host) {
-        Ok(metadata) => metadata,
+        Ok(metadata) => Some(metadata),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound && relative.is_empty() => None,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Err(laravel::abort(404)),
         Err(_) => return Err(laravel::abort_with(500, "The file could not be read.")),
     };
-
-    if metadata.file_type().is_symlink() {
-        return Err(laravel::abort_with(403, "Symbolic links cannot be opened."));
-    }
 
     let can_manage = access::has_permission(&user, permissions::WEBSITES_MANAGE).await?;
     let mut entries = Vec::new();
     let mut file = None;
 
-    if metadata.is_dir() {
-        entries = file_manager::list_entries(&host, &website, &relative)
-            .map_err(|_| laravel::abort_with(500, "The folder could not be read."))?;
-    } else if metadata.is_file() {
-        if metadata.len() > file_manager::MAX_TEXT_BYTES {
-            return Err(laravel::abort_with(422, "This file is too large to edit."));
+    if let Some(metadata) = metadata {
+        if metadata.file_type().is_symlink() {
+            return Err(laravel::abort_with(403, "Symbolic links cannot be opened."));
         }
 
-        let content = fs::read_to_string(&host)
-            .map_err(|_| laravel::abort_with(422, "This file is not a readable text file."))?;
+        if metadata.is_dir() {
+            entries = file_manager::list_entries(&host.to_string_lossy(), &website, &relative)
+                .map_err(|_| laravel::abort_with(500, "The folder could not be read."))?;
+        } else if metadata.is_file() {
+            if metadata.len() > file_manager::MAX_TEXT_BYTES {
+                return Err(laravel::abort_with(422, "This file is too large to edit."));
+            }
 
-        file = Some(FileView {
-            path: relative.clone(),
-            content,
-            size: metadata.len(),
-            editable: can_manage,
-        });
-    } else {
-        return Err(laravel::abort(404));
+            let content = fs::read_to_string(&host)
+                .map_err(|_| laravel::abort_with(422, "This file is not a readable text file."))?;
+
+            file = Some(FileView {
+                path: relative.clone(),
+                content,
+                size: metadata.len(),
+                editable: can_manage,
+            });
+        } else {
+            return Err(laravel::abort(404));
+        }
     }
 
     Ok(inertia::render(
@@ -163,10 +197,13 @@ pub async fn write(
     }
 
     let logical_root = file_manager::site_root(&website);
-    let Some(logical) = file_manager::resolve_inside(&logical_root, &relative) else {
+    if file_manager::resolve_inside(&logical_root, &relative).is_none() {
         invalid!(path => "The path is not allowed.");
-    };
-    let host = file_manager::host_path(config.root.as_deref(), &logical);
+    }
+
+    let release = active_release_path(website.id).await?;
+    let root = host_root(config.root.as_deref(), &website, release.as_deref());
+    let host = host_path(&root, &relative);
 
     if let Ok(metadata) = fs::symlink_metadata(&host)
         && (metadata.file_type().is_symlink() || metadata.is_dir())
@@ -175,10 +212,10 @@ pub async fn write(
     }
 
     let parent_relative = file_manager::parent_relative(&relative);
-    let Some(parent_logical) = file_manager::resolve_inside(&logical_root, &parent_relative) else {
-        invalid!(path => "The path is not allowed.");
-    };
-    let parent_host = file_manager::host_path(config.root.as_deref(), &parent_logical);
+    let parent_host = host_path(&root, &parent_relative);
+    if parent_relative.is_empty() && !parent_host.exists() {
+        fs::create_dir_all(&parent_host).map_err(|_| laravel::abort_with(500, "The folder could not be created."))?;
+    }
 
     match fs::metadata(&parent_host) {
         Ok(metadata) if metadata.is_dir() => {}
