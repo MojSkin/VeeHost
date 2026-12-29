@@ -9,7 +9,7 @@ use serde_json::json;
 
 use crate::models::{Database, DatabaseBackup, DatabaseBackupSchedule, DatabaseConnection, DatabasePermission, DatabaseUser, User, Website, WebsitePolicy};
 use laravel::http::UploadedFile;
-use crate::support::{access, audit, databases as engines, hosting, permissions};
+use crate::support::{access, audit, databases as engines, hosting, permissions, quotas};
 
 #[laravel::input]
 #[validate(authenticated)]
@@ -293,6 +293,9 @@ pub async fn store(
         .is_some();
     if exists {
         invalid!(name => "This database name is already in use.");
+    }
+    if quotas::database_limit_reached(website.id).await? {
+        invalid!(name => "The website has reached its database limit.");
     }
 
     let charset = match form.charset.as_deref().map(str::trim).filter(|value| !value.is_empty()) {

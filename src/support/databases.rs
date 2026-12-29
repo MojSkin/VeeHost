@@ -1,6 +1,6 @@
 use laravel::model::update;
 
-use crate::models::{Database, DatabaseBackup, DatabaseUser, Website};
+use crate::models::{Database, DatabaseBackup, DatabaseUser, Process, Website};
 use crate::support::web_server;
 
 /// Database engines supported by the database manager.
@@ -148,6 +148,13 @@ pub async fn apply_job_result(kind: &str, payload: Option<&str>, succeeded: bool
         && let Some(mut backup) = DatabaseBackup::query().filter(DatabaseBackup::id.eq(backup_id)).first().await?
     {
         update!(backup { status }).await?;
+    }
+
+    if kind == "process.create"
+        && let Some(process_id) = payload_u64(payload, "process_id")
+        && let Some(mut process) = Process::query().filter(Process::id.eq(process_id)).first().await?
+    {
+        update!(process { status }).await?;
     }
 
     if matches!(kind, "process.start" | "process.stop" | "process.restart")
