@@ -14,6 +14,10 @@ pub const DOMAINS_VIEW: &str = "domains.view";
 pub const DOMAINS_MANAGE: &str = "domains.manage";
 pub const DATABASES_MANAGE: &str = "databases.manage";
 pub const BACKUPS_MANAGE: &str = "backups.manage";
+pub const PLANS_VIEW: &str = "plans.view";
+pub const PLANS_MANAGE: &str = "plans.manage";
+pub const BILLING_VIEW: &str = "billing.view";
+pub const BILLING_MANAGE: &str = "billing.manage";
 
 pub const ADMIN_ROLE: &str = "admin";
 pub const CUSTOMER_ROLE: &str = "customer";
@@ -91,6 +95,26 @@ pub const CATALOG: &[Definition] = &[
         group_name: "Operations",
     },
     Definition {
+        name: PLANS_VIEW,
+        label: "View hosting plans",
+        group_name: "Business",
+    },
+    Definition {
+        name: PLANS_MANAGE,
+        label: "Create, update and delete hosting plans",
+        group_name: "Business",
+    },
+    Definition {
+        name: BILLING_VIEW,
+        label: "View billing, subscriptions and usage",
+        group_name: "Business",
+    },
+    Definition {
+        name: BILLING_MANAGE,
+        label: "Manage subscriptions, invoices and payments",
+        group_name: "Business",
+    },
+    Definition {
         name: AUDIT_VIEW,
         label: "View the audit log",
         group_name: "Operations",
@@ -124,4 +148,6 @@ pub const CUSTOMER_PERMISSIONS: &[&str] = &[
     "domains.manage",
     DATABASES_MANAGE,
     "backups.manage",
+    BILLING_VIEW,
+    BILLING_MANAGE,
 ];

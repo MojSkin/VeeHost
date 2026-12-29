@@ -3,7 +3,7 @@ use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    admin, admin_roles, admin_tenants, admin_users, audit_logs, auth, backups, cron, dashboard, databases, deployments, domains, files, locale, monitoring, nodes, otp, passwords, processes, security,
+    admin, admin_billing, admin_roles, admin_tenants, admin_users, audit_logs, auth, backups, billing, cron, dashboard, databases, deployments, domains, files, locale, monitoring, nodes, otp, passwords, processes, security,
     quotas, ssl, translations, two_factor, website_logs, website_settings, websites, welcome,
 };
 
@@ -38,6 +38,9 @@ pub fn routes(route: &mut Router) {
 
     route.middleware(Authenticate).group(|route| {
         route.get("/dashboard", dashboard::show);
+        route.get("/billing", billing::index);
+        route.post("/billing/subscribe", billing::subscribe);
+        route.post("/billing/cancel", billing::cancel);
         route.post("/logout", auth::logout);
 
         route.get("/websites", websites::index);
@@ -135,6 +138,11 @@ pub fn routes(route: &mut Router) {
         route.post("/admin/roles", admin_roles::store);
         route.post("/admin/roles/{role}/update", admin_roles::update);
         route.post("/admin/roles/{role}/delete", admin_roles::destroy);
+        route.get("/admin/billing", admin_billing::index);
+        route.post("/admin/plans", admin_billing::store);
+        route.post("/admin/plans/{plan}/update", admin_billing::update);
+        route.post("/admin/plans/{plan}/delete", admin_billing::destroy);
+        route.post("/admin/invoices/{invoice}/pay", admin_billing::pay_invoice);
         route.get("/admin/audit-logs", audit_logs::index);
         route.get("/admin/nodes", nodes::index);
         route.get("/admin/monitoring", monitoring::index);

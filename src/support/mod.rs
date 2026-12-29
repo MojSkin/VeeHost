@@ -1,6 +1,7 @@
 pub mod access;
 pub mod audit;
 pub mod backups;
+pub mod billing;
 pub mod cron;
 pub mod databases;
 pub mod deployments;

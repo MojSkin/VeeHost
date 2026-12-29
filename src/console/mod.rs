@@ -3,6 +3,7 @@ mod collect_monitoring;
 mod create_admin;
 mod inspire;
 mod node_credentials;
+mod record_usage;
 mod register_node;
 mod run_backup_schedules;
 mod run_cron_due;
@@ -17,4 +18,5 @@ fn schedule(schedule: &mut Schedule) {
     schedule.command("monitoring:collect").hourly();
     schedule.command("ssl:renew-due").hourly();
     schedule.command("cron:run-due").every_minute();
+    schedule.command("billing:record-usage").hourly();
 }

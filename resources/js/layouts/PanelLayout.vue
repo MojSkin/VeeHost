@@ -74,6 +74,7 @@ const iconPaths: Record<string, string[]> = {
     roles: ['M12 3l8 3v6c0 5-3.2 8.2-8 9-4.8-.8-8-4-8-9V6l8-3Z', 'M9 12l2 2 4-4'],
     translations: ['M4 5h10', 'M9 3v2c0 4-2.5 7-6 8', 'M5 10c1.7 2.5 4.3 4.2 7 5', 'M13 21l4-9 4 9', 'M14.5 18h5'],
     security: ['M12 3l8 3v6c0 5-3.2 8.2-8 9-4.8-.8-8-4-8-9V6l8-3Z', 'M12 11v4', 'M12 8h.01'],
+    billing: ['M3 6h18v12H3z', 'M3 10h18', 'M7 15h3'],
 };
 
 const groups = computed<NavGroup[]>(() => [
@@ -86,6 +87,9 @@ const groups = computed<NavGroup[]>(() => [
                 : []),
             ...(permissions.value.includes('databases.manage')
                 ? [{ href: '/databases', label: t('Databases'), active: isActive('/databases'), icon: 'databases' }]
+                : []),
+            ...(permissions.value.includes('billing.view')
+                ? [{ href: '/billing', label: t('Billing'), active: isActive('/billing'), icon: 'billing' }]
                 : []),
         ],
     },
@@ -132,6 +136,16 @@ const groups = computed<NavGroup[]>(() => [
                                     label: t('Nodes'),
                                     active: isActive('/admin/nodes'),
                                     icon: 'nodes',
+                                },
+                            ]
+                          : []),
+                      ...(permissions.value.includes('billing.view')
+                          ? [
+                                {
+                                    href: '/admin/billing',
+                                    label: t('Billing'),
+                                    active: isActive('/admin/billing'),
+                                    icon: 'billing',
                                 },
                             ]
                           : []),
