@@ -46,6 +46,24 @@ impl SmsDriver for IpPanelDriver {
     }
 }
 
+/// Build the SMS driver. Use IPPanel when configured, mock only in tests.
+pub fn driver() -> Result<Box<dyn SmsDriver>, SmsError> {
+    let api_key = std::env::var("IPPANEL_API_KEY").ok().filter(|v| !v.trim().is_empty());
+    let from = std::env::var("IPPANEL_FROM").ok().filter(|v| !v.trim().is_empty());
+
+    if let (Some(api_key), Some(from)) = (api_key, from) {
+        return Ok(Box::new(IpPanelDriver { api_key, from }));
+    }
+
+    if std::env::var("APP_ENV").ok().as_deref() == Some("testing") {
+        return Ok(Box::new(MockSmsDriver));
+    }
+
+    Err(SmsError::Config(
+        "IPPANEL_API_KEY and IPPANEL_FROM must be set to send SMS.".to_owned(),
+    ))
+}
+
 pub fn generate_otp() -> String {
     let t = SystemTime::now()
         .duration_since(UNIX_EPOCH)

@@ -5,7 +5,7 @@ use laravel::validation::{invalid, InvalidInput};
 use serde::Serialize;
 
 use crate::models::OtpCode;
-use crate::support::sms::{generate_otp, MockSmsDriver, SmsDriver};
+use crate::support::sms::{driver, generate_otp};
 
 #[laravel::input]
 #[validate(anyone)]
@@ -36,10 +36,9 @@ pub async fn send(
     let now: laravel::time::Timestamp = laravel::now().into();
     let expires: laravel::time::Timestamp = now + laravel::time::ToSpan::minutes(5);
 
-    let driver: Box<dyn SmsDriver> = Box::new(MockSmsDriver);
-    driver
-        .send(&form.phone, &format!("Your OTP code is {}", code))
-        .map_err(|e| laravel::abort(500))?;
+    let sms = driver().map_err(|_| laravel::abort(500))?;
+    sms.send(&form.phone, &format!("Your OTP code is {}", code))
+        .map_err(|_| laravel::abort(500))?;
 
     let _ = create!(OtpCode {
         phone: form.phone.clone(),
