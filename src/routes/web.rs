@@ -49,6 +49,7 @@ pub fn routes(route: &mut Router) {
         route.post("/domains/{domain}/ssl/renew", ssl::renew_domain);
         route.post("/ssl-certificates/{certificate}/renew", ssl::renew);
         route.post("/ssl-certificates/{certificate}/deploy", ssl::deploy);
+        route.get("/databases", databases::index);
         route.post("/websites/{website}/databases", databases::store);
         route.post("/databases/{database}/delete", databases::destroy);
         route.post("/databases/{database}/users", databases::store_user);

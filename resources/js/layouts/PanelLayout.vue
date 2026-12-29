@@ -43,6 +43,9 @@ const groups = computed<NavGroup[]>(() => [
             ...(permissions.value.includes('websites.view')
                 ? [{ href: '/websites', label: t('Websites'), active: isActive('/websites') }]
                 : []),
+            ...(permissions.value.includes('databases.manage')
+                ? [{ href: '/databases', label: t('Databases'), active: isActive('/databases') }]
+                : []),
         ],
     },
     ...(permissions.value.includes('admin.access')

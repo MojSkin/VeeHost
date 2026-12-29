@@ -1,0 +1,165 @@
+use app::models::{Database, DatabaseConnection, DatabasePermission, DatabaseUser, Role, Tenant, User, Website};
+use app::support::permissions as catalog;
+use laravel::model::create;
+use laravel::testing::prelude::*;
+
+async fn customer() -> laravel::Result<User> {
+    let user = User::factory().create().await?;
+    let role = Role::query()
+        .filter(Role::name.eq(catalog::CUSTOMER_ROLE))
+        .first_or_fail()
+        .await?;
+    user.roles().attach(role.id).await?;
+    Ok(user)
+}
+
+async fn website(user: &User, suffix: &str) -> laravel::Result<Website> {
+    let tenant = create!(Tenant {
+        name: format!("Databases Page Tenant {suffix}"),
+        slug: format!("databases-page-tenant-{suffix}"),
+        owner_id: Some(user.id),
+        status: "active",
+    })
+    .await?;
+
+    create!(Website {
+        tenant_id: tenant.id,
+        owner_id: Some(user.id),
+        name: format!("Databases Page Site {suffix}"),
+        slug: format!("databases-page-site-{suffix}"),
+        primary_domain: Some(format!("databases-{suffix}.example.com")),
+        website_type: "laravel",
+        document_root: "public",
+        status: "active",
+    })
+    .await
+}
+
+#[laravel::test]
+async fn databases_page_lists_databases_users_and_grants_for_accessible_tenants(
+    app: Application,
+) -> laravel::Result<()> {
+    let user = customer().await?;
+    let site = website(&user, "owner").await?;
+
+    let database = create!(Database {
+        tenant_id: site.tenant_id,
+        website_id: Some(site.id),
+        name: "app_db",
+        engine: "postgresql",
+        charset: Some("UTF8"),
+        path: None,
+        status: "active",
+        size_bytes: None,
+    })
+    .await?;
+
+    create!(DatabaseConnection {
+        database_id: database.id,
+        node_id: None,
+        host: Some("127.0.0.1"),
+        port: Some(5432),
+        status: "active",
+    })
+    .await?;
+
+    let database_user = create!(DatabaseUser {
+        tenant_id: site.tenant_id,
+        database_id: Some(database.id),
+        username: "app_user",
+        host: "localhost",
+        password_encrypted: Some("secret-value"),
+        status: "active",
+    })
+    .await?;
+
+    let grant = create!(DatabasePermission {
+        database_id: database.id,
+        database_user_id: database_user.id,
+        privilege: "read",
+    })
+    .await?;
+
+    // Another tenant's database must not appear on the page.
+    let other = customer().await?;
+    let other_site = website(&other, "other").await?;
+    create!(Database {
+        tenant_id: other_site.tenant_id,
+        website_id: Some(other_site.id),
+        name: "private_db",
+        engine: "mysql",
+        charset: Some("utf8mb4"),
+        path: None,
+        status: "pending",
+        size_bytes: None,
+    })
+    .await?;
+
+    let page = app.get("/databases").acting_as(&user).await.assert_inertia();
+    page.component("Databases/Index");
+    assert_eq!(
+        page.prop("databases.0.id").and_then(|value| value.as_u64()),
+        Some(database.id)
+    );
+    assert_eq!(
+        page.prop("databases.0.name").and_then(|value| value.as_str()),
+        Some("app_db")
+    );
+    assert_eq!(
+        page.prop("databases.0.engine_label").and_then(|value| value.as_str()),
+        Some("PostgreSQL")
+    );
+    assert_eq!(
+        page.prop("databases.0.website_name").and_then(|value| value.as_str()),
+        Some(site.name.as_str())
+    );
+    assert_eq!(
+        page.prop("databases.0.host").and_then(|value| value.as_str()),
+        Some("127.0.0.1")
+    );
+    assert_eq!(
+        page.prop("databases.0.port").and_then(|value| value.as_i64()),
+        Some(5432)
+    );
+    assert_eq!(
+        page.prop("databases.0.users.0.username")
+            .and_then(|value| value.as_str()),
+        Some("app_user")
+    );
+    assert!(page.prop("databases.0.users.0.password_encrypted").is_none());
+    assert_eq!(
+        page.prop("databases.0.grants.0.id").and_then(|value| value.as_u64()),
+        Some(grant.id)
+    );
+    assert_eq!(
+        page.prop("databases.0.grants.0.username")
+            .and_then(|value| value.as_str()),
+        Some("app_user")
+    );
+    assert_eq!(
+        page.prop("databases.0.grants.0.privilege")
+            .and_then(|value| value.as_str()),
+        Some("read")
+    );
+    assert_eq!(
+        page.prop("websites.0.id").and_then(|value| value.as_u64()),
+        Some(site.id)
+    );
+    assert_eq!(page.prop("canManage").and_then(|value| value.as_bool()), Some(true));
+
+    let databases = page.prop("databases").expect("databases prop");
+    assert_eq!(databases.as_array().map(Vec::len), Some(1));
+    let other_page = app.get("/databases").acting_as(&other).await.assert_inertia();
+    assert_eq!(
+        other_page.prop("databases.0.name").and_then(|value| value.as_str()),
+        Some("private_db")
+    );
+    assert_eq!(
+        other_page
+            .prop("databases")
+            .and_then(|value| value.as_array().map(Vec::len)),
+        Some(1)
+    );
+
+    Ok(())
+}
