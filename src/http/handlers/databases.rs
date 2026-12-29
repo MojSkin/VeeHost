@@ -7,7 +7,8 @@ use laravel::validation::invalid;
 use serde::Serialize;
 use serde_json::json;
 
-use crate::models::{Database, DatabaseConnection, DatabasePermission, DatabaseUser, User, Website, WebsitePolicy};
+use crate::models::{Database, DatabaseBackup, DatabaseBackupSchedule, DatabaseConnection, DatabasePermission, DatabaseUser, User, Website, WebsitePolicy};
+use laravel::http::UploadedFile;
 use crate::support::{access, audit, databases as engines, hosting, permissions};
 
 #[laravel::input]
@@ -63,6 +64,21 @@ pub struct GrantRow {
 }
 
 #[derive(Serialize)]
+pub struct BackupRow {
+    pub id: u64,
+    pub file_path: String,
+    pub size_bytes: Option<i64>,
+    pub status: String,
+}
+
+#[derive(Serialize)]
+pub struct BackupScheduleRow {
+    pub frequency: String,
+    pub retention: i32,
+    pub enabled: bool,
+}
+
+#[derive(Serialize)]
 pub struct DatabaseRow {
     pub id: u64,
     pub name: String,
@@ -79,6 +95,8 @@ pub struct DatabaseRow {
     pub supports_users: bool,
     pub users: Vec<DatabaseUserRow>,
     pub grants: Vec<GrantRow>,
+    pub backups: Vec<BackupRow>,
+    pub backup_schedule: Option<BackupScheduleRow>,
 }
 
 /// List databases, their users and grants for the websites the user can access.
@@ -148,6 +166,31 @@ pub async fn index(user: Authenticated<User>) -> laravel::Result<Page> {
             });
         }
 
+        let backups = DatabaseBackup::query()
+            .filter(DatabaseBackup::database_id.eq(database.id))
+            .order_by(DatabaseBackup::id.desc())
+            .get()
+            .await?;
+        let backup_rows: Vec<BackupRow> = backups
+            .iter()
+            .map(|backup| BackupRow {
+                id: backup.id,
+                file_path: backup.file_path.clone(),
+                size_bytes: backup.size_bytes,
+                status: backup.status.clone(),
+            })
+            .collect();
+
+        let schedule = DatabaseBackupSchedule::query()
+            .filter(DatabaseBackupSchedule::database_id.eq(database.id))
+            .first()
+            .await?;
+        let schedule_row = schedule.map(|item| BackupScheduleRow {
+            frequency: item.frequency,
+            retention: item.retention,
+            enabled: item.enabled,
+        });
+
         rows.push(DatabaseRow {
             id: database.id,
             name: database.name.clone(),
@@ -164,6 +207,8 @@ pub async fn index(user: Authenticated<User>) -> laravel::Result<Page> {
             supports_users: engines::supports_server_users(&database.engine),
             users: user_rows,
             grants,
+            backups: backup_rows,
+            backup_schedule: schedule_row,
         });
     }
 
@@ -206,7 +251,7 @@ async fn database_website(database: &Database) -> laravel::Result<Option<Website
     Website::query().filter(Website::id.eq(website_id)).first().await
 }
 
-async fn queue_database_job(website: &Website, kind: &str, payload: serde_json::Value) -> laravel::Result<()> {
+pub async fn queue_database_job(website: &Website, kind: &str, payload: serde_json::Value) -> laravel::Result<()> {
     if website.node_id.is_some() {
         hosting::queue_job(website, kind, payload).await?;
     }
@@ -367,6 +412,361 @@ pub async fn destroy(user: Authenticated<User>, Params(database_id): Params<u64>
         "status",
         format!("{} database {} was deleted.", engines::engine_label(&engine), name),
     ))
+}
+
+/// Create a database backup and queue a backup job on the owning website's node.
+pub async fn backup(user: Authenticated<User>, Params(database_id): Params<u64>) -> laravel::Result<Redirect> {
+    let database = managed_database(&user, database_id).await?;
+
+    let mut backup = create!(DatabaseBackup {
+        database_id: database.id,
+        node_id: None,
+        file_path: "",
+        size_bytes: None,
+        status: "pending",
+        started_at: Some(laravel::now()),
+        finished_at: None,
+    })
+    .await?;
+
+    let file_path = laravel::config()
+        .app
+        .base_path
+        .join("storage/app")
+        .join("tenants")
+        .join(database.tenant_id.to_string())
+        .join("backups")
+        .join(format!("{}_{}.sql", database.name, backup.id))
+        .to_string_lossy()
+        .to_string();
+    update!(backup { file_path: &file_path }).await?;
+
+    let website = database_website(&database).await?;
+    if let Some(website) = website.as_ref() {
+        if website.node_id.is_some() {
+            update!(backup { node_id: website.node_id }).await?;
+            queue_database_job(
+                website,
+                "database.backup",
+                json!({
+                    "backup_id": backup.id,
+                    "database_id": database.id,
+                    "website_id": website.id,
+                    "engine": database.engine.as_str(),
+                    "name": database.name.as_str(),
+                    "file_path": file_path.as_str(),
+                }),
+            )
+            .await?;
+        }
+    }
+
+    audit::record(
+        Some(&user),
+        "databases.backed_up",
+        &format!("Created backup for database '{}'", database.name),
+    )
+    .await?;
+
+    Ok(Redirect::to("/databases").with(
+        "status",
+        format!("Backup for database {} was created.", database.name),
+    ))
+}
+
+/// Restore a database from one of its backups and queue a restore job.
+pub async fn restore(user: Authenticated<User>, Params(backup_id): Params<u64>) -> laravel::Result<Redirect> {
+    let Some(backup) = DatabaseBackup::query().filter(DatabaseBackup::id.eq(backup_id)).first().await? else {
+        return Err(laravel::abort(404));
+    };
+
+    let database = managed_database(&user, backup.database_id).await?;
+
+    let website = database_website(&database).await?;
+    if let Some(website) = website.as_ref() {
+        if website.node_id.is_some() {
+            queue_database_job(
+                website,
+                "database.restore",
+                json!({
+                    "backup_id": backup.id,
+                    "database_id": database.id,
+                    "website_id": website.id,
+                    "engine": database.engine.as_str(),
+                    "name": database.name.as_str(),
+                    "file_path": backup.file_path.as_str(),
+                }),
+            )
+            .await?;
+        }
+    }
+
+    audit::record(
+        Some(&user),
+        "databases.restored",
+        &format!("Restored database '{}' from backup {}", database.name, backup.id),
+    )
+    .await?;
+
+    Ok(Redirect::to("/databases").with(
+        "status",
+        format!("Database {} restore was queued.", database.name),
+    ))
+}
+
+/// Delete a stored database backup record.
+pub async fn destroy_backup(user: Authenticated<User>, Params(backup_id): Params<u64>) -> laravel::Result<Redirect> {
+    access::authorize(&user, permissions::DATABASES_MANAGE).await?;
+
+    let Some(backup) = DatabaseBackup::query().filter(DatabaseBackup::id.eq(backup_id)).first().await? else {
+        return Err(laravel::abort(404));
+    };
+
+    let database = managed_database(&user, backup.database_id).await?;
+    let _ = database;
+
+    backup.delete().await?;
+
+    Ok(Redirect::to("/databases").with("status", "Backup was deleted."))
+}
+
+/// Export a database to a SQL dump file on the owning node.
+pub async fn export(user: Authenticated<User>, Params(database_id): Params<u64>) -> laravel::Result<Redirect> {
+    let database = managed_database(&user, database_id).await?;
+
+    let backup = create!(DatabaseBackup {
+        database_id: database.id,
+        node_id: None,
+        file_path: "",
+        size_bytes: None,
+        status: "pending",
+        started_at: Some(laravel::now()),
+        finished_at: None,
+    })
+    .await?;
+    let mut backup = backup;
+
+    let file_path = laravel::config()
+        .app
+        .base_path
+        .join("storage/app")
+        .join("tenants")
+        .join(database.tenant_id.to_string())
+        .join("exports")
+        .join(format!("{}_{}.sql", database.name, backup.id))
+        .to_string_lossy()
+        .to_string();
+    update!(backup { file_path: &file_path }).await?;
+
+    let website = database_website(&database).await?;
+    if let Some(website) = website.as_ref() {
+        if website.node_id.is_some() {
+            update!(backup { node_id: website.node_id }).await?;
+            queue_database_job(
+                website,
+                "database.export",
+                json!({
+                    "backup_id": backup.id,
+                    "database_id": database.id,
+                    "website_id": website.id,
+                    "engine": database.engine.as_str(),
+                    "name": database.name.as_str(),
+                    "file_path": file_path.as_str(),
+                }),
+            )
+            .await?;
+        }
+    }
+
+    audit::record(
+        Some(&user),
+        "databases.exported",
+        &format!("Exported database '{}'", database.name),
+    )
+    .await?;
+
+    Ok(Redirect::to("/databases").with(
+        "status",
+        format!("Database {} export was queued.", database.name),
+    ))
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct ImportDatabase {
+    #[serde(alias = "path")]
+    #[serde(alias = "sql")]
+    #[serde(alias = "content")]
+    #[serde(alias = "dump")]
+    #[serde(alias = "source")]
+    pub file_path: Option<String>,
+    pub sql_file: Option<UploadedFile>,
+}
+
+/// Import a SQL dump into a database from a file path on the owning node.
+pub async fn import(
+    user: Authenticated<User>,
+    Params(database_id): Params<u64>,
+    Valid(form): Valid<ImportDatabase>,
+) -> laravel::Result<Redirect> {
+    let database = managed_database(&user, database_id).await?;
+
+    let file_path = if let Some(uploaded) = form.sql_file {
+        uploaded.store("database-imports").await?
+    } else {
+        let file_path = form
+            .file_path
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty());
+        if file_path.is_none() {
+            invalid!(file_path => "A dump file path is required.");
+        }
+        file_path.unwrap().to_owned()
+    };
+
+    let website = database_website(&database).await?;
+    if let Some(website) = website.as_ref() {
+        if website.node_id.is_some() {
+            queue_database_job(
+                website,
+                "database.import",
+                json!({
+                    "database_id": database.id,
+                    "website_id": website.id,
+                    "engine": database.engine.as_str(),
+                    "name": database.name.as_str(),
+                    "file_path": file_path.as_str(),
+                }),
+            )
+            .await?;
+        }
+    }
+
+    audit::record(
+        Some(&user),
+        "databases.imported",
+        &format!("Imported a dump into database '{}'", database.name),
+    )
+    .await?;
+
+    Ok(Redirect::to("/databases").with(
+        "status",
+        format!("Database {} import was queued.", database.name),
+    ))
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct BackupScheduleInput {
+    pub frequency: String,
+    #[serde(alias = "retention_count")]
+    #[serde(alias = "keep")]
+    pub retention: Option<i32>,
+}
+
+/// Configure an automatic backup schedule for a database.
+pub async fn backup_schedule(
+    user: Authenticated<User>,
+    Params(database_id): Params<u64>,
+    Valid(form): Valid<BackupScheduleInput>,
+) -> laravel::Result<Redirect> {
+    let database = managed_database(&user, database_id).await?;
+
+    let frequency = form.frequency.trim().to_lowercase();
+    if !["daily", "weekly", "monthly"].contains(&frequency.as_str()) {
+        invalid!(frequency => "Frequency must be daily, weekly, or monthly.");
+    }
+
+    let retention = form.retention.unwrap_or(7);
+    if retention < 1 {
+        invalid!(retention => "Retention must be at least 1.");
+    }
+
+    let existing = DatabaseBackupSchedule::query()
+        .filter(DatabaseBackupSchedule::database_id.eq(database.id))
+        .first()
+        .await?;
+    if let Some(mut schedule) = existing {
+        update!(schedule { frequency: &frequency, retention: retention }).await?;
+    } else {
+        create!(DatabaseBackupSchedule {
+            database_id: database.id,
+            frequency: &frequency,
+            retention: retention,
+            enabled: true,
+            next_run_at: None,
+            last_run_at: None,
+        })
+        .await?;
+    }
+
+    audit::record(
+        Some(&user),
+        "databases.backup_schedule_updated",
+        &format!("Updated backup schedule for database '{}'", database.name),
+    )
+    .await?;
+
+    Ok(Redirect::to("/databases").with(
+        "status",
+        format!("Backup schedule updated for {}.", database.name),
+    ))
+}
+
+/// Download an exported SQL dump for a backup.
+pub async fn download_backup(
+    user: Authenticated<User>,
+    Params(backup_id): Params<u64>,
+) -> laravel::Result<laravel::http::Response> {
+    let Some(backup) = DatabaseBackup::query().filter(DatabaseBackup::id.eq(backup_id)).first().await? else {
+        return Err(laravel::abort(404));
+    };
+
+    let _database = managed_database(&user, backup.database_id).await?;
+
+    let path = std::path::Path::new(&backup.file_path);
+    let resolved = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("storage/app").join(path)
+    };
+
+    let bytes = std::fs::read(&resolved).map_err(|_| laravel::abort(404))?;
+
+    let mut response = laravel::http::Response::new(bytes);
+    if let Ok(value) = "application/sql".parse() {
+        response.headers_mut().insert("content-type", value);
+    }
+    if let Ok(value) = format!("attachment; filename=\"database-backup-{}.sql\"", backup.id).parse() {
+        response.headers_mut().insert("content-disposition", value);
+    }
+    Ok(response)
+}
+
+/// Reveal a database user's password on demand.
+pub async fn reveal_password(
+    user: Authenticated<User>,
+    Params(database_user_id): Params<u64>,
+) -> laravel::Result<Json<serde_json::Value>> {
+    access::authorize(&user, permissions::DATABASES_MANAGE).await?;
+
+    let database_user = DatabaseUser::query()
+        .filter(DatabaseUser::id.eq(database_user_id))
+        .first()
+        .await?
+        .ok_or_else(|| laravel::abort(404))?;
+
+    let database_id = database_user.database_id.ok_or_else(|| laravel::abort(404))?;
+    let _database = managed_database(&user, database_id).await?;
+
+    let password = database_user
+        .password_encrypted
+        .as_deref()
+        .and_then(|value| laravel::crypt::decrypt_string(value).ok())
+        .unwrap_or_default();
+
+    Ok(Json(json!({ "password": password })))
 }
 
 pub async fn store_user(

@@ -11,6 +11,7 @@ pub struct DatabaseBackup {
     pub status: String,
     pub started_at: Option<Timestamp>,
     pub finished_at: Option<Timestamp>,
+    pub restored_at: Option<Timestamp>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }

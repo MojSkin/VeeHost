@@ -1,6 +1,6 @@
 use laravel::model::update;
 
-use crate::models::{Database, DatabaseUser};
+use crate::models::{Database, DatabaseBackup, DatabaseUser};
 use crate::support::web_server;
 
 /// Database engines supported by the database manager.
@@ -141,6 +141,23 @@ pub async fn apply_job_result(kind: &str, payload: Option<&str>, succeeded: bool
             .await?
     {
         update!(database_user { status }).await?;
+    }
+
+    if matches!(kind, "database.backup" | "database.export")
+        && let Some(backup_id) = payload_u64(payload, "backup_id")
+        && let Some(mut backup) = DatabaseBackup::query().filter(DatabaseBackup::id.eq(backup_id)).first().await?
+    {
+        update!(backup { status }).await?;
+    }
+
+    if kind == "database.restore"
+        && let Some(backup_id) = payload_u64(payload, "backup_id")
+        && let Some(mut backup) = DatabaseBackup::query().filter(DatabaseBackup::id.eq(backup_id)).first().await?
+    {
+        if succeeded {
+            let now: laravel::time::Timestamp = laravel::now().into();
+            update!(backup { restored_at: Some(now) }).await?;
+        }
     }
 
     Ok(())

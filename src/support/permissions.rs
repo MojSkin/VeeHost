@@ -1,5 +1,7 @@
 pub const ADMIN_ACCESS: &str = "admin.access";
 pub const TRANSLATIONS_MANAGE: &str = "translations.manage";
+pub const ROLES_VIEW: &str = "roles.view";
+pub const ROLES_MANAGE: &str = "roles.manage";
 pub const USERS_VIEW: &str = "users.view";
 pub const AUDIT_VIEW: &str = "audit.view";
 pub const NODES_VIEW: &str = "nodes.view";

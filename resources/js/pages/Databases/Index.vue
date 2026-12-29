@@ -24,6 +24,13 @@ type GrantRow = {
     privilege: string;
 };
 
+type BackupRow = {
+    id: number;
+    file_path: string;
+    size_bytes: number | null;
+    status: string;
+};
+
 type DatabaseRow = {
     id: number;
     name: string;
@@ -40,6 +47,8 @@ type DatabaseRow = {
     supports_users: boolean;
     users: DatabaseUserRow[];
     grants: GrantRow[];
+    backups: BackupRow[];
+    backup_schedule: { frequency: string; retention: number; enabled: boolean } | null;
 };
 
 type WebsiteOption = {
@@ -58,9 +67,36 @@ const props = defineProps<{
 
 const t = useTranslator();
 
+const revealed = ref<Record<number, boolean>>({});
+const passwords = ref<Record<number, string>>({});
+
+async function toggleReveal(userId: number) {
+    if (!revealed.value[userId] && passwords.value[userId] === undefined) {
+        try {
+            const response = await fetch(`/database-users/${userId}/password`, {
+                headers: { Accept: 'application/json' },
+            });
+            if (response.ok) {
+                const data = await response.json();
+                passwords.value[userId] = data.password ?? '';
+            }
+        } catch {
+            passwords.value[userId] = '';
+        }
+    }
+    revealed.value[userId] = !revealed.value[userId];
+}
+
+function copyText(value: string) {
+    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+        void navigator.clipboard.writeText(value);
+    }
+}
+
 const createDbForm = ref<any>(null);
 const rotateForms = ref<Record<number, any>>({});
 const createUserForms = ref<Record<number, any>>({});
+const importForms = ref<Record<number, any>>({});
 
 function validateCreateDb() {
     return validateRequired(createDbForm.value, ['name']);
@@ -70,6 +106,9 @@ function validateRotate(userId: number) {
 }
 function validateCreateUser(dbId: number) {
     return validateRequired(createUserForms.value[dbId], ['username']);
+}
+function validateImport(dbId: number) {
+    return validateRequired(importForms.value[dbId], ['file_path']);
 }
 
 const selectedWebsiteId = ref<number | null>(props.websites[0]?.id ?? null);
@@ -228,7 +267,40 @@ function formatSize(size: number | null): string {
                                             {{ user.username
                                             }}<span class="text-xs text-zinc-500">@{{ user.host }}</span>
                                         </span>
-                                        <div class="flex flex-wrap items-center gap-2">
+                                    </div>
+                                    <div class="mt-2 space-y-1 text-xs text-zinc-600">
+                                        <div class="flex items-center gap-2">
+                                            <span class="font-medium">{{ t('Host') }}:</span>
+                                            <span class="font-mono">{{ database.host ?? user.host }}</span>
+                                            <button type="button" class="text-blue-600" @click="copyText(database.host ?? user.host)">{{ t('Copy') }}</button>
+                                        </div>
+                                        <div v-if="database.port" class="flex items-center gap-2">
+                                            <span class="font-medium">{{ t('Port') }}:</span>
+                                            <span class="font-mono">{{ database.port }}</span>
+                                            <button type="button" class="text-blue-600" @click="copyText(String(database.port))">{{ t('Copy') }}</button>
+                                        </div>
+                                        <div class="flex items-center gap-2">
+                                            <span class="font-medium">{{ t('Username') }}:</span>
+                                            <span class="font-mono">{{ user.username }}</span>
+                                            <button type="button" class="text-blue-600" @click="copyText(user.username)">{{ t('Copy') }}</button>
+                                        </div>
+                                        <div class="flex items-center gap-2">
+                                            <span class="font-medium">{{ t('Password') }}:</span>
+                                            <span class="font-mono">{{ revealed[user.id] ? (passwords[user.id] ?? '') : '••••••••' }}</span>
+                                            <button type="button" class="text-blue-600" @click="toggleReveal(user.id)">
+                                                {{ revealed[user.id] ? t('Hide') : t('Reveal') }}
+                                            </button>
+                                            <button
+                                                v-if="revealed[user.id] && passwords[user.id]"
+                                                type="button"
+                                                class="text-blue-600"
+                                                @click="copyText(passwords[user.id])"
+                                            >
+                                                {{ t('Copy') }}
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <div class="flex flex-wrap items-center gap-2">
                                             <Badge :variant="statusVariant(user.status)">{{ user.status }}</Badge>
                                             <Form
                                                 v-if="canManage"
@@ -241,7 +313,6 @@ function formatSize(size: number | null): string {
                                                 </Button>
                                             </Form>
                                         </div>
-                                    </div>
                                     <Form
                                         v-if="canManage && user.status === 'failed'"
                                         :action="`/database-users/${user.id}/retry-password-rotation`"
@@ -433,6 +504,110 @@ function formatSize(size: number | null): string {
                                 {{ t('Create a user before adding a grant.') }}
                             </p>
                         </template>
+                    </div>
+                </div>
+
+                <div class="border-t border-zinc-100 p-5">
+                    <h3 class="mb-2 text-sm font-semibold">{{ t('Backups') }}</h3>
+                    <Form
+                        v-if="canManage"
+                        :action="`/databases/${database.id}/backups`"
+                        method="post"
+                        class="mb-3"
+                        v-slot="{ processing }"
+                    >
+                        <Button type="submit" variant="secondary" :disabled="processing">
+                            {{ t('Create backup') }}
+                        </Button>
+                    </Form>
+                    <ul v-if="database.backups.length" class="space-y-2">
+                        <li
+                            v-for="backup in database.backups"
+                            :key="backup.id"
+                            class="flex items-center justify-between gap-3 rounded-lg bg-zinc-50 px-3 py-2 text-sm"
+                        >
+                            <span class="truncate font-mono text-xs">{{ backup.file_path }}</span>
+                            <div class="flex items-center gap-2">
+                                <a
+                                    v-if="canManage"
+                                    :href="`/database-backups/${backup.id}/download`"
+                                    class="text-sm text-blue-600 hover:text-blue-700"
+                                >
+                                    {{ t('Download') }}
+                                </a>
+                                <Badge :variant="statusVariant(backup.status)">{{ backup.status }}</Badge>
+                                <Form
+                                    v-if="canManage"
+                                    :action="`/database-backups/${backup.id}/restore`"
+                                    method="post"
+                                    v-slot="{ processing }"
+                                >
+                                    <Button type="submit" variant="secondary" :disabled="processing">
+                                        {{ t('Restore') }}
+                                    </Button>
+                                </Form>
+                                <Form
+                                    v-if="canManage"
+                                    :action="`/database-backups/${backup.id}/delete`"
+                                    method="post"
+                                    v-slot="{ processing }"
+                                >
+                                    <Button type="submit" variant="ghost" :disabled="processing">
+                                        {{ t('Delete') }}
+                                    </Button>
+                                </Form>
+                            </div>
+                        </li>
+                    </ul>
+                    <p v-else class="text-sm text-zinc-500">{{ t('No backups yet.') }}</p>
+                </div>
+
+                <div class="border-t border-zinc-100 p-5">
+                    <h3 class="mb-2 text-sm font-semibold">{{ t('Import / Export') }}</h3>
+                    <div class="flex flex-wrap items-center gap-3">
+                        <Form
+                            v-if="canManage"
+                            :action="`/databases/${database.id}/export`"
+                            method="post"
+                            v-slot="{ processing }"
+                        >
+                            <Button type="submit" variant="secondary" :disabled="processing">
+                                {{ t('Export SQL dump') }}
+                            </Button>
+                        </Form>
+                        <Form
+                            v-if="canManage"
+                            :action="`/databases/${database.id}/import`"
+                            method="post"
+                            class="flex flex-wrap items-end gap-2"
+                            :ref="(el: any) => (importForms[database.id] = el)"
+                            :on-before="() => validateImport(database.id)"
+                            v-slot="{ errors, processing }"
+                        >
+                            <div class="min-w-0 flex-1 space-y-1">
+                                <label :for="`dump-${database.id}`" class="block text-xs font-medium text-zinc-600">
+                                    {{ t('Dump file path') }}
+                                </label>
+                                <input
+                                    :id="`dump-${database.id}`"
+                                    name="file_path"
+                                    type="text"
+                                    class="block w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+                                />
+                                <input
+                                    :id="`sql-file-${database.id}`"
+                                    name="sql_file"
+                                    type="file"
+                                    accept=".sql,.txt"
+                                    class="block w-full text-sm text-zinc-600"
+                                />
+                                <p v-if="errors.file_path" class="text-sm text-red-600">{{ errors.file_path }}</p>
+                                <p v-if="errors.sql_file" class="text-sm text-red-600">{{ errors.sql_file }}</p>
+                            </div>
+                            <Button type="submit" variant="secondary" :disabled="processing">
+                                {{ t('Import SQL dump') }}
+                            </Button>
+                        </Form>
                     </div>
                 </div>
             </article>

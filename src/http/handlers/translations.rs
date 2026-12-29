@@ -48,7 +48,7 @@ pub async fn index(user: Authenticated<User>, Query(filters): Query<TranslationF
         "Admin/Translations",
         props! {
             locales => available,
-            locale => current,
+            currentLocale => current,
             entries => entries,
         },
     ))

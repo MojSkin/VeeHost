@@ -103,6 +103,16 @@ const groups = computed<NavGroup[]>(() => [
                                     active: isActive('/admin/users'),
                                     icon: 'users',
                                 },
+                                ...(permissions.value.includes('tenants.view')
+                                    ? [
+                                          {
+                                              href: '/admin/tenants',
+                                              label: t('Tenants'),
+                                              active: isActive('/admin/tenants'),
+                                              icon: 'users',
+                                          },
+                                      ]
+                                    : []),
                             ]
                           : []),
                       ...(permissions.value.includes('roles.view')
