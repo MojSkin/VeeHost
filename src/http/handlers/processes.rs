@@ -139,8 +139,12 @@ pub async fn logs(user: Authenticated<User>, Params(website_id): Params<u64>) ->
         if !job.kind.starts_with("process.") {
             continue;
         }
-        let payload = job.payload.clone().unwrap_or_default();
-        if !payload.contains(&format!("\"website_id\": {}", website.id)) && !payload.contains(&format!("\"website_id\":{}", website.id)) {
+        let payload_website_id = job
+            .payload
+            .as_deref()
+            .and_then(|payload| serde_json::from_str::<serde_json::Value>(payload).ok())
+            .and_then(|value| value.get("website_id").and_then(|id| id.as_u64()));
+        if payload_website_id != Some(website.id) {
             continue;
         }
         rows.push(ProcessLogRow {
