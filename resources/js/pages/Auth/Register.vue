@@ -1,10 +1,17 @@
 <script setup lang="ts">
 import { Form, Link } from '@inertiajs/vue3';
+import { ref } from 'vue';
 
 import AuthLayout from '../../layouts/AuthLayout.vue';
 import { useTranslator } from '../../lib/i18n';
+import { validateRequired } from '../../lib/validation';
 
 const t = useTranslator();
+const registerForm = ref<any>(null);
+
+function validateRegister() {
+    return validateRequired(registerForm.value, ['name', 'email', 'password', 'password_confirmation']);
+}
 </script>
 
 <template>
@@ -13,6 +20,8 @@ const t = useTranslator();
             action="/register"
             method="post"
             :reset-on-success="['password', 'password_confirmation']"
+            ref="registerForm"
+            :on-before="validateRegister"
             class="space-y-5"
             v-slot="{ errors, processing }"
         >

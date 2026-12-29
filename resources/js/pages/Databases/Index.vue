@@ -2,6 +2,8 @@
 import { Form } from '@inertiajs/vue3';
 import { computed, ref } from 'vue';
 
+import { validateRequired } from '../../lib/validation';
+
 import Badge from '../../components/ui/Badge.vue';
 import Button from '../../components/ui/Button.vue';
 import EmptyState from '../../components/ui/EmptyState.vue';
@@ -56,6 +58,20 @@ const props = defineProps<{
 
 const t = useTranslator();
 
+const createDbForm = ref<any>(null);
+const rotateForms = ref<Record<number, any>>({});
+const createUserForms = ref<Record<number, any>>({});
+
+function validateCreateDb() {
+    return validateRequired(createDbForm.value, ['name']);
+}
+function validateRotate(userId: number) {
+    return validateRequired(rotateForms.value[userId], ['password']);
+}
+function validateCreateUser(dbId: number) {
+    return validateRequired(createUserForms.value[dbId], ['username']);
+}
+
 const selectedWebsiteId = ref<number | null>(props.websites[0]?.id ?? null);
 const createAction = computed(() =>
     selectedWebsiteId.value === null ? '' : `/websites/${selectedWebsiteId.value}/databases`,
@@ -93,6 +109,8 @@ function formatSize(size: number | null): string {
             <Form
                 :action="createAction"
                 method="post"
+                ref="createDbForm"
+                :on-before="validateCreateDb"
                 class="grid gap-4 sm:grid-cols-2"
                 v-slot="{ errors, processing }"
             >
@@ -239,6 +257,8 @@ function formatSize(size: number | null): string {
                                         v-if="canManage"
                                         :action="`/database-users/${user.id}/rotate-password`"
                                         method="post"
+                                        :ref="(el: any) => (rotateForms[user.id] = el)"
+                                        :on-before="() => validateRotate(user.id)"
                                         class="mt-2 flex flex-wrap items-end gap-2"
                                         v-slot="{ errors, processing }"
                                     >
@@ -272,6 +292,8 @@ function formatSize(size: number | null): string {
                                 v-if="canManage"
                                 :action="`/databases/${database.id}/users`"
                                 method="post"
+                                :ref="(el: any) => (createUserForms[database.id] = el)"
+                                :on-before="() => validateCreateUser(database.id)"
                                 class="mt-3 grid gap-2 sm:grid-cols-2"
                                 v-slot="{ errors, processing }"
                             >

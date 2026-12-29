@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { Form } from '@inertiajs/vue3';
+import { ref } from 'vue';
 
 import Button from '../../components/ui/Button.vue';
 import Input from '../../components/ui/Input.vue';
 import PanelLayout from '../../layouts/PanelLayout.vue';
 import { useTranslator } from '../../lib/i18n';
+import { validateRequired } from '../../lib/validation';
 
 type Setup = {
     qrCode: string;
@@ -18,6 +20,19 @@ defineProps<{
 }>();
 
 const t = useTranslator();
+const confirmForm = ref<any>(null);
+const passwordForm = ref<any>(null);
+const otherDevicesForm = ref<any>(null);
+
+function validateConfirm() {
+    return validateRequired(confirmForm.value, ['code']);
+}
+function validatePassword() {
+    return validateRequired(passwordForm.value, ['current_password', 'password', 'password_confirmation']);
+}
+function validateOtherDevices() {
+    return validateRequired(otherDevicesForm.value, ['password']);
+}
 </script>
 
 <template>
@@ -83,6 +98,8 @@ const t = useTranslator();
                     <Form
                         action="/settings/two-factor/confirm"
                         method="post"
+                        ref="confirmForm"
+                        :on-before="validateConfirm"
                         class="max-w-xs space-y-4"
                         v-slot="{ errors, processing }"
                     >
@@ -139,6 +156,8 @@ const t = useTranslator();
                 <Form
                     action="/settings/password"
                     method="post"
+                    ref="passwordForm"
+                    :on-before="validatePassword"
                     reset-on-success
                     class="mt-5 max-w-md space-y-4"
                     v-slot="{ errors, processing }"
@@ -176,6 +195,8 @@ const t = useTranslator();
                 <Form
                     action="/settings/other-devices/logout"
                     method="post"
+                    ref="otherDevicesForm"
+                    :on-before="validateOtherDevices"
                     reset-on-success
                     class="mt-5 max-w-md space-y-4"
                     v-slot="{ errors, processing }"
