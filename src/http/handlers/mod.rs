@@ -11,5 +11,6 @@ pub mod passwords;
 pub mod security;
 pub mod translations;
 pub mod two_factor;
+pub mod website_settings;
 pub mod websites;
 pub mod welcome;
