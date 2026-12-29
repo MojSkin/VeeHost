@@ -231,3 +231,84 @@ async fn databases_page_user_id_matches_the_delete_user_route(app: Application) 
 
     Ok(())
 }
+
+#[laravel::test]
+async fn databases_forms_return_server_errors(app: Application) -> laravel::Result<()> {
+    let user = customer().await?;
+    let site = website(&user, "errors").await?;
+    let database = create!(Database {
+        tenant_id: site.tenant_id,
+        website_id: Some(site.id),
+        name: "error_db",
+        engine: "postgresql",
+        charset: Some("UTF8"),
+        path: None,
+        status: "active",
+        size_bytes: None,
+    })
+    .await?;
+    let database_user = create!(DatabaseUser {
+        tenant_id: site.tenant_id,
+        database_id: Some(database.id),
+        username: "error_user",
+        host: "localhost",
+        password_encrypted: Some("secret-value"),
+        status: "active",
+    })
+    .await?;
+
+    app.post(format!("/database-users/{}/rotate-password", database_user.id))
+        .acting_as(&user)
+        .from("/databases")
+        .form([("password", "")])
+        .await
+        .assert_redirect_back_with_errors(&["password"]);
+
+    app.post(format!("/database-users/{}/rotate-password", database_user.id))
+        .acting_as(&user)
+        .from("/databases")
+        .form([("password", &"a".repeat(256))])
+        .await
+        .assert_redirect_back_with_errors(&["password"]);
+
+    app.post("/database-users/999999/delete")
+        .acting_as(&user)
+        .await
+        .assert_not_found();
+
+    let sqlite_database = create!(Database {
+        tenant_id: site.tenant_id,
+        website_id: Some(site.id),
+        name: "sqlite_db",
+        engine: "sqlite",
+        charset: None,
+        path: Some("/tmp/test.sqlite"),
+        status: "active",
+        size_bytes: None,
+    })
+    .await?;
+    let sqlite_user = create!(DatabaseUser {
+        tenant_id: site.tenant_id,
+        database_id: Some(sqlite_database.id),
+        username: "sqlite_user",
+        host: "localhost",
+        password_encrypted: Some("secret-value"),
+        status: "active",
+    })
+    .await?;
+
+    app.post(format!("/database-users/{}/rotate-password", sqlite_user.id))
+        .acting_as(&user)
+        .from("/databases")
+        .form([("password", "secret")])
+        .await
+        .assert_redirect_back_with_errors(&["database"]);
+
+    app.post(format!("/database-users/{}/delete", sqlite_user.id))
+        .acting_as(&user)
+        .from("/databases")
+        .await
+        .assert_redirect_back_with_errors(&["database"]);
+
+    Ok(())
+}
