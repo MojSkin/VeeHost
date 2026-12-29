@@ -1,7 +1,9 @@
 use app::models::{Role, Tenant, User, Website, WebsiteRelease};
 use app::support::permissions as catalog;
+use laravel::http::client::Attachment;
 use laravel::model::create;
 use laravel::testing::prelude::*;
+use std::io::{Cursor, Write};
 use std::process::Command;
 
 async fn admin() -> laravel::Result<User> {
@@ -33,6 +35,15 @@ async fn site(user: &User) -> laravel::Result<Website> {
     .await
 }
 
+fn make_zip_bytes() -> Vec<u8> {
+    let cursor = Cursor::new(Vec::new());
+    let mut zip = zip::ZipWriter::new(cursor);
+    let options = zip::write::SimpleFileOptions::default();
+    zip.start_file("index.html", options).unwrap();
+    zip.write_all(b"hello from zip").unwrap();
+    zip.finish().unwrap().into_inner()
+}
+
 fn make_git_repo() -> String {
     let dir = std::env::temp_dir().join(format!("veehost-test-repo-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -44,6 +55,29 @@ fn make_git_repo() -> String {
     Command::new("git").args(["add", "."]).current_dir(&dir).status().unwrap();
     Command::new("git").args(["commit", "-m", "init"]).current_dir(&dir).status().unwrap();
     dir.to_string_lossy().to_string()
+}
+
+#[laravel::test]
+async fn zip_deploy_creates_an_active_release(app: Application) -> laravel::Result<()> {
+    let user = admin().await?;
+    let website = site(&user).await?;
+    let bytes = make_zip_bytes();
+
+    app.post(format!("/websites/{}/deploy/zip", website.id))
+        .acting_as(&user)
+        .attach("zip_file", Attachment::from_data(bytes, "site.zip"))
+        .await
+        .assert_redirect_to(&format!("/websites/{}/releases", website.id));
+
+    let releases = WebsiteRelease::query()
+        .filter(WebsiteRelease::website_id.eq(website.id))
+        .get()
+        .await?;
+    assert_eq!(releases.len(), 1);
+    assert_eq!(releases[0].status, "active");
+    assert!(std::path::Path::new(&releases[0].path).join("index.html").exists());
+
+    Ok(())
 }
 
 #[laravel::test]
