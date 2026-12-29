@@ -98,8 +98,17 @@ Current kinds:
 | `php_fpm.apply_pool` | writes and validates a PHP-FPM pool config |
 | `ssl.issue` | validates `domain` and optional `provider`, then runs `certbot certonly --nginx -d <domain> --non-interactive --agree-tos --keep-until-expiring` |
 | `ssl.renew` | validates `domain`, then runs `certbot renew --cert-name <domain> --non-interactive` |
+| `database.create` | validates `engine`, `name` and optional `charset`, then creates a PostgreSQL or MySQL database |
+| `database.delete` | validates `engine` and `name`, then drops the database when it exists |
+| `database_user.create` | validates `engine`, `username`, optional `host` and optional `password`, then creates the role or MySQL user |
+| `database_user.delete` | validates `engine`, `username` and optional `host`, then drops the role or MySQL user when it exists |
+| `database_grant.add` | validates `engine`, `database`, `username`, optional `host` and `privilege` (`all`, `read` or `write`), then grants access |
+| `database_grant.revoke` | validates the same fields as `database_grant.add`, then revokes the grant |
+| `database_sqlite.create` | validates `path`, creates the `.sqlite` file and parent directories under `VEEHOST_SQLITE_ROOT`, and keeps an existing file unchanged |
 
 The SSL jobs use `VEEHOST_CERTBOT_BIN` when set, or `certbot` by default. The payload never carries keys or passwords. Job logs record only the domain and kind.
+
+The PostgreSQL and MySQL jobs use `VEEHOST_PSQL_BIN` (default `psql`) and `VEEHOST_MYSQL_BIN` (default `mysql`). SQL is sent to the database tool on standard input, never as command arguments. Payload fields: `engine` (`postgresql` or `mysql`), `name` (or `database`), `username`, `host`, `privilege` and `charset`. A `database_user.create` payload can carry `password` so the agent can create the matching role; the password is not written to job output or logs. `database_sqlite.create` accepts `path` and uses `VEEHOST_SQLITE_ROOT` (default `/home/veehost/tenants`) as its allowed root.
 
 ### Claim
 

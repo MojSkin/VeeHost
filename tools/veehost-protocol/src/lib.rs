@@ -24,6 +24,13 @@ pub const JOB_KINDS: &[&str] = &[
     "php_fpm.apply_pool",
     "ssl.issue",
     "ssl.renew",
+    "database.create",
+    "database.delete",
+    "database_user.create",
+    "database_user.delete",
+    "database_grant.add",
+    "database_grant.revoke",
+    "database_sqlite.create",
 ];
 
 /// Default heartbeat interval in seconds.
@@ -320,6 +327,13 @@ mod tests {
         assert!(is_supported_job_kind("noop.ping"));
         assert!(is_supported_job_kind("ssl.issue"));
         assert!(is_supported_job_kind("ssl.renew"));
+        assert!(is_supported_job_kind("database.create"));
+        assert!(is_supported_job_kind("database.delete"));
+        assert!(is_supported_job_kind("database_user.create"));
+        assert!(is_supported_job_kind("database_user.delete"));
+        assert!(is_supported_job_kind("database_grant.add"));
+        assert!(is_supported_job_kind("database_grant.revoke"));
+        assert!(is_supported_job_kind("database_sqlite.create"));
         assert!(!is_supported_job_kind("shell.exec"));
     }
 }
