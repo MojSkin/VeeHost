@@ -140,7 +140,7 @@ onMounted(() => {
 
 <template>
     <Head :title="brand.name" />
-    <div class="landing">
+    <div class="landing" dir="rtl" lang="fa">
         <header class="header">
             <div class="container nav">
                 <a class="brand" href="#home" :aria-label="brand.name">
@@ -431,17 +431,17 @@ onMounted(() => {
 /* landing styles copied from preview */
 :root {
     color-scheme: dark;
-    --bg: #101b20;
-    --surface: #192b31;
-    --surface-2: #20363c;
-    --surface-3: #263f45;
-    --text: #eff6f2;
-    --muted: #9eb1ad;
-    --line: #2c4549;
-    --accent: #5ed6c0;
-    --accent-dark: #183f3b;
-    --gold: #e6c58a;
-    --blue: #8eb9e8;
+    --bg: #0b1220;
+    --surface: #141a28;
+    --surface-2: #1c2436;
+    --surface-3: #242d42;
+    --text: #f5f1e8;
+    --muted: #a8a39a;
+    --line: #2a3140;
+    --accent: #d4af37;
+    --accent-dark: #2a2414;
+    --gold: #e8c97a;
+    --blue: #7aa2f7;
     --danger: #e48f8f;
     --radius: 22px;
     --shadow: 0 24px 70px rgba(0, 0, 0, 0.22);
@@ -449,18 +449,18 @@ onMounted(() => {
 }
 [data-theme='light'] {
     color-scheme: light;
-    --bg: #f3f7f5;
+    --bg: #f6f3ec;
     --surface: #ffffff;
-    --surface-2: #eaf2ef;
-    --surface-3: #dcebe5;
-    --text: #172a2c;
-    --muted: #687d79;
-    --line: #d9e5e0;
-    --accent: #138c78;
-    --accent-dark: #d8f1e9;
-    --gold: #9b7131;
-    --blue: #477cb1;
-    --shadow: 0 24px 70px rgba(25, 65, 55, 0.09);
+    --surface-2: #efeae0;
+    --surface-3: #e5dfcf;
+    --text: #1a1a22;
+    --muted: #6b6558;
+    --line: #ddd6c6;
+    --accent: #a67c1f;
+    --accent-dark: #f3e9cf;
+    --gold: #8a6514;
+    --blue: #3b5fa8;
+    --shadow: 0 24px 70px rgba(25, 20, 10, 0.1);
 }
 .landing * {
     box-sizing: border-box;
