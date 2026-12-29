@@ -5,6 +5,18 @@ use laravel::model::create;
 use laravel::testing::prelude::*;
 use std::io::{Cursor, Write};
 use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+
+fn unique_id() -> u64 {
+    let n = NEXT_ID.fetch_add(1, Ordering::SeqCst);
+    let t = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos() as u64;
+    1_000_000 + (t % 1_000_000_000) + n
+}
 
 async fn admin() -> laravel::Result<User> {
     let admin = User::factory().create().await?;
@@ -14,6 +26,7 @@ async fn admin() -> laravel::Result<User> {
 }
 
 async fn site(user: &User) -> laravel::Result<Website> {
+    let id = unique_id();
     let tenant = create!(Tenant {
         name: format!("Deploy Tenant {}", user.id),
         slug: format!("deploy-tenant-{}", user.id),
@@ -23,6 +36,7 @@ async fn site(user: &User) -> laravel::Result<Website> {
     .await?;
 
     create!(Website {
+        id: id,
         tenant_id: tenant.id,
         owner_id: Some(user.id),
         name: format!("Deploy Site {}", user.id),
@@ -45,7 +59,7 @@ fn make_zip_bytes() -> Vec<u8> {
 }
 
 fn make_git_repo() -> String {
-    let dir = std::env::temp_dir().join(format!("veehost-test-repo-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("veehost-test-repo-{}-{}", std::process::id(), unique_id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("index.html"), "hello").unwrap();
