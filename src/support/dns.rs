@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use laravel::model::update;
 use serde_json::{Value, json};
 
 use crate::models::{DnsCredential, DnsProvider, DnsRecord, DnsZone};
@@ -152,9 +153,8 @@ fn powerdns_rrsets_from(zone_name: &str, records: &[RecordInput<'_>]) -> Vec<Val
         .collect()
 }
 
-/// Deleted RRsets needed to remove records that no longer exist in the control plane.
-pub fn powerdns_deletes(zone_name: &str, existing: &Value, desired: &[Value]) -> Vec<Value> {
-    let desired_keys: Vec<(String, String)> = desired
+fn rrset_keys(rrsets: &[Value]) -> Vec<(String, String)> {
+    rrsets
         .iter()
         .filter_map(|rrset| {
             Some((
@@ -162,7 +162,39 @@ pub fn powerdns_deletes(zone_name: &str, existing: &Value, desired: &[Value]) ->
                 rrset.get("type")?.as_str()?.to_owned(),
             ))
         })
+        .collect()
+}
+
+/// Parse the snapshot of RRsets that the panel wrote during the last successful sync.
+fn managed_rrset_keys(zone: &DnsZone) -> Vec<(String, String)> {
+    zone.managed_rrsets
+        .as_deref()
+        .and_then(|raw| serde_json::from_str::<Vec<Value>>(raw).ok())
+        .map(|rrsets| rrset_keys(&rrsets))
+        .unwrap_or_default()
+}
+
+fn managed_rrsets_json(desired: &[Value]) -> String {
+    let rows: Vec<Value> = rrset_keys(desired)
+        .into_iter()
+        .map(|(name, record_type)| json!({ "name": name, "type": record_type }))
         .collect();
+    Value::Array(rows).to_string()
+}
+
+/// Deleted RRsets needed to remove records that no longer exist in the control plane.
+///
+/// Only RRsets in `managed` are candidates for deletion. `managed` is the snapshot of
+/// RRsets that this panel wrote on the previous sync. Manual records added directly in
+/// PowerDNS (or records that existed before the zone was first synced) are never deleted.
+/// SOA and apex NS records are always protected.
+pub fn powerdns_deletes(
+    zone_name: &str,
+    existing: &Value,
+    desired: &[Value],
+    managed: &[(String, String)],
+) -> Vec<Value> {
+    let desired_keys = rrset_keys(desired);
     let mut deletes = Vec::new();
     if let Some(rrsets) = existing.get("rrsets").and_then(|value| value.as_array()) {
         for rrset in rrsets {
@@ -172,12 +204,12 @@ pub fn powerdns_deletes(zone_name: &str, existing: &Value, desired: &[Value]) ->
             let Some(record_type) = rrset.get("type").and_then(|value| value.as_str()) else {
                 continue;
             };
-            if matches!(record_type, "SOA" | "NS") {
+            let zone_apex = fqdn(zone_name, "@");
+            if record_type == "SOA" || (name == zone_apex && record_type == "NS") {
                 continue;
             }
             let key = (name.to_owned(), record_type.to_owned());
-            let zone_apex = fqdn(zone_name, "@");
-            if desired_keys.contains(&key) || name == zone_apex && record_type == "NS" {
+            if !managed.contains(&key) || desired_keys.contains(&key) {
                 continue;
             }
             deletes.push(json!({
@@ -191,7 +223,7 @@ pub fn powerdns_deletes(zone_name: &str, existing: &Value, desired: &[Value]) ->
 }
 
 /// Push one zone and its records to the configured PowerDNS API.
-pub async fn sync_zone(zone: &DnsZone, provider: &DnsProvider, credential: &DnsCredential) -> Result<(), String> {
+pub async fn sync_zone(zone: &mut DnsZone, provider: &DnsProvider, credential: &DnsCredential) -> Result<(), String> {
     if provider.driver != "powerdns" {
         return Err("Unsupported DNS provider driver.".to_owned());
     }
@@ -239,8 +271,10 @@ pub async fn sync_zone(zone: &DnsZone, provider: &DnsProvider, credential: &DnsC
         .get()
         .await
         .map_err(|error| error.to_string())?;
-    let mut rrsets = powerdns_rrsets(zone_name, &records);
-    rrsets.extend(powerdns_deletes(zone_name, &existing, &rrsets));
+    let desired = powerdns_rrsets(zone_name, &records);
+    let managed = managed_rrset_keys(zone);
+    let mut rrsets = desired.clone();
+    rrsets.extend(powerdns_deletes(zone_name, &existing, &desired, &managed));
 
     let payload = json!({ "rrsets": rrsets }).to_string();
     let response = ureq::patch(&url)
@@ -251,6 +285,11 @@ pub async fn sync_zone(zone: &DnsZone, provider: &DnsProvider, credential: &DnsC
     if !response.status().is_success() {
         return Err(format!("PowerDNS returned status {}.", response.status()));
     }
+
+    let snapshot = managed_rrsets_json(&desired);
+    update!(zone { managed_rrsets: Some(snapshot.as_str()) })
+        .await
+        .map_err(|error| error.to_string())?;
     Ok(())
 }
 
@@ -305,22 +344,31 @@ mod tests {
     }
 
     #[test]
-    fn powerdns_deletes_removed_rrsets_except_zone_ns_and_soa() {
+    fn powerdns_deletes_only_managed_removed_rrsets_and_keeps_manual_records() {
         let existing = serde_json::json!({
             "rrsets": [
                 {"name": "example.com.", "type": "SOA"},
                 {"name": "example.com.", "type": "NS"},
                 {"name": "old.example.com.", "type": "A"},
-                {"name": "new.example.com.", "type": "A"}
+                {"name": "new.example.com.", "type": "A"},
+                {"name": "manual.example.com.", "type": "A"}
             ]
         });
         let desired = vec![serde_json::json!({
             "name": "new.example.com.",
             "type": "A"
         })];
-        let deletes = powerdns_deletes("example.com", &existing, &desired);
+        let managed = vec![
+            ("old.example.com.".to_owned(), "A".to_owned()),
+            ("new.example.com.".to_owned(), "A".to_owned()),
+        ];
+        let deletes = powerdns_deletes("example.com", &existing, &desired, &managed);
         assert_eq!(deletes.len(), 1);
         assert_eq!(deletes[0]["name"], "old.example.com.");
         assert_eq!(deletes[0]["changetype"], "DELETE");
+
+        // With no managed snapshot yet, nothing is deleted.
+        let deletes = powerdns_deletes("example.com", &existing, &desired, &[]);
+        assert!(deletes.is_empty());
     }
 }

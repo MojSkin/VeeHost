@@ -212,6 +212,7 @@ pub async fn store_zone(
         dns_provider_id: form.provider_id,
         name: domain.name.as_str(),
         status: "pending",
+        managed_rrsets: None::<String>,
     })
     .await?;
 
@@ -338,7 +339,7 @@ pub async fn sync_zone(user: Authenticated<User>, Params(zone_id): Params<u64>) 
                 .first()
                 .await?;
             match credential {
-                Some(credential) => dns_support::sync_zone(&zone, provider, &credential).await,
+                Some(credential) => dns_support::sync_zone(&mut zone, provider, &credential).await,
                 None => Err("The DNS provider has no active API key.".to_owned()),
             }
         }
