@@ -55,6 +55,9 @@ function statusVariant(status: string): 'neutral' | 'accent' | 'success' | 'warn
             <div>
                 <h1 class="text-2xl font-semibold tracking-tight">{{ t('DNS') }}</h1>
                 <p class="mt-1 text-sm text-zinc-600">{{ t('Manage DNS zones and records for this website.') }}</p>
+                <p class="mt-1 text-xs text-zinc-500">
+                    {{ t('Sync only deletes records that this panel synced before. Records added directly in PowerDNS stay unchanged.') }}
+                </p>
             </div>
             <Link :href="`/websites`" class="text-sm font-medium text-indigo-600 hover:text-indigo-700">{{ t('Back to websites') }}</Link>
         </header>

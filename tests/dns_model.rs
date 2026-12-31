@@ -66,6 +66,7 @@ async fn dns_model_covers_providers_zones_records_and_assignments(app: Applicati
         dns_provider_id: Some(provider.id),
         name: "dns.example.com",
         status: "ready",
+        managed_rrsets: None::<String>,
     })
     .await?;
 

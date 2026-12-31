@@ -467,16 +467,22 @@ async fn syncing_a_zone_pushes_rrsets_and_deletes_removed_records(app: Applicati
     let (website, domain) = site(&owner).await?;
     let mock = MockPowerDns::start(serde_json::json!([
         { "name": "old.example.com.", "type": "A", "records": [{ "content": "198.51.100.9" }] },
+        { "name": "manual.example.com.", "type": "A", "records": [{ "content": "198.51.100.77" }] },
         { "name": "example.com.", "type": "SOA", "records": [] },
         { "name": "example.com.", "type": "NS", "records": [] }
     ]));
     let provider = provider(&mock.endpoint, "pdns-secret").await?;
 
+    // The previous successful sync wrote old.example.com, so the panel owns it.
+    // manual.example.com was added directly in PowerDNS and must stay untouched.
     let zone = create!(DnsZone {
         domain_id: domain.id,
         dns_provider_id: Some(provider.id),
         name: domain.name.as_str(),
         status: "pending",
+        managed_rrsets: Some(
+            serde_json::json!([{ "name": "old.example.com.", "type": "A" }]).to_string(),
+        ),
     })
     .await?;
     create!(DnsRecord {
@@ -545,9 +551,19 @@ async fn syncing_a_zone_pushes_rrsets_and_deletes_removed_records(app: Applicati
     assert_eq!(deleted["changetype"], "DELETE");
     assert!(!rrsets.iter().any(|rrset| rrset["type"] == "SOA"));
     assert!(!rrsets.iter().any(|rrset| rrset["name"] == "example.com." && rrset["type"] == "NS"));
+    // A manual record that the panel did not create is never sent as DELETE or REPLACE.
+    assert!(
+        !rrsets
+            .iter()
+            .any(|rrset| rrset["name"] == "manual.example.com."),
+        "manual record must stay untouched"
+    );
 
     let zone = DnsZone::query().filter(DnsZone::id.eq(zone.id)).first_or_fail().await?;
     assert_eq!(zone.status, "active");
+    let managed = zone.managed_rrsets.as_deref().expect("managed rrset snapshot");
+    assert!(managed.contains("www.") && managed.contains("example.com."));
+    assert!(!managed.contains("manual.example.com."));
     let logs = DnsSyncLog::query()
         .filter(DnsSyncLog::dns_zone_id.eq(zone.id))
         .get()
@@ -580,6 +596,12 @@ async fn syncing_a_zone_pushes_rrsets_and_deletes_removed_records(app: Applicati
         .find(|rrset| rrset["name"] == format!("{}.", zone.name) && rrset["type"] == "MX")
         .expect("deleted mx rrset");
     assert_eq!(deleted_mx["changetype"], "DELETE");
+    assert!(
+        !rrsets
+            .iter()
+            .any(|rrset| rrset["name"] == "manual.example.com."),
+        "manual record must stay untouched after second sync"
+    );
 
     Ok(())
 }
@@ -595,6 +617,7 @@ async fn failed_sync_is_logged_and_marks_the_zone_failed(app: Application) -> la
         dns_provider_id: None,
         name: domain.name.as_str(),
         status: "pending",
+        managed_rrsets: None::<String>,
     })
     .await?;
     app.post(format!("/dns-zones/{}/sync", zone.id))
