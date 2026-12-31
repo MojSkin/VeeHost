@@ -334,6 +334,129 @@ async fn admins_configure_smtp_send_test_and_notifications_are_emailed(
 }
 
 #[laravel::test]
+async fn admins_edit_notification_templates_and_emails_use_them(app: Application) -> laravel::Result<()> {
+    let admin = admin().await?;
+    let owner = customer().await?;
+    let mock = MockSmtp::start();
+
+    app.post("/admin/email")
+        .acting_as(&admin)
+        .form([
+            ("from_address", "panel@example.com"),
+            ("host", "127.0.0.1"),
+            ("port", mock.port.to_string().as_str()),
+            ("encryption", "none"),
+        ])
+        .await
+        .assert_redirect_to("/admin/email");
+
+    // Customers cannot edit templates.
+    app.post("/admin/email/templates/monitoring")
+        .acting_as(&owner)
+        .form([("subject", "Hack"), ("body", "Hack")])
+        .await
+        .assert_forbidden();
+
+    // Unknown types return 404; empty fields fail validation.
+    app.post("/admin/email/templates/unknown")
+        .acting_as(&admin)
+        .form([("subject", "Hi"), ("body", "Body")])
+        .await
+        .assert_not_found();
+    app.post("/admin/email/templates/monitoring")
+        .acting_as(&admin)
+        .from("/admin/email")
+        .form([("subject", "   "), ("body", "Body")])
+        .await
+        .assert_redirect_back_with_errors(&["subject"]);
+    app.post("/admin/email/templates/monitoring")
+        .acting_as(&admin)
+        .from("/admin/email")
+        .form([("subject", "Subject"), ("body", "   ")])
+        .await
+        .assert_redirect_back_with_errors(&["body"]);
+
+    // Defaults are shown before customization.
+    let page = app.get("/admin/email").acting_as(&admin).await.assert_ok().assert_inertia();
+    assert_eq!(page.prop("templates.1.key").and_then(|value| value.as_str()), Some("monitoring"));
+    assert_eq!(page.prop("templates.1.is_custom").and_then(|value| value.as_bool()), Some(false));
+    assert_eq!(page.prop("templates.1.subject").and_then(|value| value.as_str()), Some("{{title}}"));
+    assert_eq!(page.prop("templates.1.body").and_then(|value| value.as_str()), Some("{{body}}"));
+
+    // Save a custom monitoring template through the admin form.
+    app.post("/admin/email/templates/monitoring")
+        .acting_as(&admin)
+        .form([
+            ("subject", "[{{level}}] {{title}} for {{user_name}}"),
+            ("body", "Hello {{user_name}},\n{{body}}\nType={{notification_type}}"),
+        ])
+        .await
+        .assert_redirect_to("/admin/email");
+
+    let page = app.get("/admin/email").acting_as(&admin).await.assert_ok().assert_inertia();
+    assert_eq!(page.prop("templates.1.is_custom").and_then(|value| value.as_bool()), Some(true));
+    assert_eq!(
+        page.prop("templates.1.subject").and_then(|value| value.as_str()),
+        Some("[{{level}}] {{title}} for {{user_name}}")
+    );
+    assert_eq!(page.prop("templates.0.is_custom").and_then(|value| value.as_bool()), Some(false));
+
+    let tenant = create!(Tenant {
+        parent_id: None,
+        name: "Template Tenant",
+        slug: format!("template-tenant-{}", owner.id),
+        owner_id: Some(owner.id),
+        status: "active",
+    })
+    .await?;
+
+    notifications::notify_tenant_typed(
+        tenant.id,
+        notifications::TYPE_MONITORING,
+        "Monitoring alert: cpu_percent",
+        "CPU is 97% (critical threshold 95%).",
+        "critical",
+        Some("/websites"),
+    )
+    .await?;
+    notifications::notify_tenant_typed(
+        tenant.id,
+        notifications::TYPE_BILLING,
+        "Invoice paid",
+        "Invoice INV-9 was paid.",
+        "success",
+        Some("/billing"),
+    )
+    .await?;
+
+    let monitoring_email = EmailLog::query()
+        .filter(EmailLog::to_email.eq(owner.email.as_str()) & EmailLog::subject.eq(format!("[critical] Monitoring alert: cpu_percent for {}", owner.name)))
+        .first()
+        .await?
+        .expect("monitoring email with rendered template");
+    assert_eq!(monitoring_email.status, "sent");
+    assert!(monitoring_email.body.contains(&format!("Hello {},", owner.name)));
+    assert!(monitoring_email.body.contains("CPU is 97% (critical threshold 95%)."));
+    assert!(monitoring_email.body.contains("Type=monitoring"));
+
+    // Billing still uses its default template.
+    let billing_email = EmailLog::query()
+        .filter(EmailLog::to_email.eq(owner.email.as_str()) & EmailLog::subject.eq("Invoice paid"))
+        .first_or_fail()
+        .await?;
+    assert_eq!(billing_email.body, "Invoice INV-9 was paid.");
+
+    let messages = mock.messages();
+    assert!(messages.iter().any(|message| {
+        message.contains(&format!("Subject: [critical] Monitoring alert: cpu_percent for {}", owner.name))
+            && message.contains(&format!("Hello {},", owner.name))
+            && message.contains("Type=monitoring")
+    }));
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn users_can_choose_which_notification_types_are_emailed(app: Application) -> laravel::Result<()> {
     let admin = admin().await?;
     let owner = customer().await?;

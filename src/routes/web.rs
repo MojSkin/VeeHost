@@ -159,6 +159,7 @@ pub fn routes(route: &mut Router) {
         route.get("/admin/email", admin_email::index);
         route.post("/admin/email", admin_email::update);
         route.post("/admin/email/test", admin_email::send_test);
+        route.post("/admin/email/templates/{template}", admin_email::update_template);
         route.post("/admin/email/logs/{log}/retry", admin_email::retry_log);
         route.get("/admin/dns", admin_dns::index);
         route.post("/admin/dns/providers", admin_dns::store_provider);
