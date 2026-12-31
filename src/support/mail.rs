@@ -367,12 +367,36 @@ pub const TEMPLATE_PLACEHOLDERS: &[&str] = &[
     "{{user_name}}",
 ];
 
-/// Return the effective template for a notification type and whether it is customized.
-pub async fn template_content_for(notification_type: &str) -> laravel::Result<(String, String, bool)> {
-    let template = EmailTemplate::query()
-        .filter(EmailTemplate::notification_type.eq(notification_type))
+pub const DEFAULT_LOCALE: &str = "en";
+
+/// Locale used for a user's emails. Users without a saved locale get English.
+pub fn user_email_locale(locale: Option<&str>) -> String {
+    locale
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or(DEFAULT_LOCALE)
+        .to_owned()
+}
+
+/// Return the stored template for one type and exact locale, or `None` when default is used.
+pub async fn stored_template(
+    notification_type: &str,
+    locale: &str,
+) -> laravel::Result<Option<EmailTemplate>> {
+    EmailTemplate::query()
+        .filter(
+            EmailTemplate::notification_type.eq(notification_type) & EmailTemplate::locale.eq(locale),
+        )
         .first()
-        .await?;
+        .await
+}
+
+/// Return the effective template for a notification type and locale and whether it is customized.
+pub async fn template_content_for(
+    notification_type: &str,
+    locale: &str,
+) -> laravel::Result<(String, String, bool)> {
+    let template = stored_template(notification_type, locale).await?;
     Ok(match template {
         Some(template) => (template.subject, template.body, true),
         None => (
@@ -383,16 +407,32 @@ pub async fn template_content_for(notification_type: &str) -> laravel::Result<(S
     })
 }
 
+/// Template used when sending: the user's locale, then the English template, then defaults.
+pub async fn template_for_sending(
+    notification_type: &str,
+    locale: &str,
+) -> laravel::Result<(String, String)> {
+    if let Some(template) = stored_template(notification_type, locale).await? {
+        return Ok((template.subject, template.body));
+    }
+    if locale != DEFAULT_LOCALE
+        && let Some(template) = stored_template(notification_type, DEFAULT_LOCALE).await?
+    {
+        return Ok((template.subject, template.body));
+    }
+    Ok((
+        DEFAULT_TEMPLATE_SUBJECT.to_owned(),
+        DEFAULT_TEMPLATE_BODY.to_owned(),
+    ))
+}
+
 pub async fn save_template(
     notification_type: &str,
+    locale: &str,
     subject: &str,
     body: &str,
 ) -> laravel::Result<()> {
-    match EmailTemplate::query()
-        .filter(EmailTemplate::notification_type.eq(notification_type))
-        .first()
-        .await?
-    {
+    match stored_template(notification_type, locale).await? {
         Some(mut template) => {
             update!(template {
                 subject,
@@ -403,11 +443,20 @@ pub async fn save_template(
         None => {
             create!(EmailTemplate {
                 notification_type,
+                locale,
                 subject,
                 body,
             })
             .await?;
         }
+    }
+    Ok(())
+}
+
+/// Remove the custom template for one type and locale.
+pub async fn reset_template(notification_type: &str, locale: &str) -> laravel::Result<()> {
+    if let Some(template) = stored_template(notification_type, locale).await? {
+        template.delete().await?;
     }
     Ok(())
 }
@@ -451,7 +500,8 @@ pub async fn send_notification_copy(
     let Some(user) = User::query().filter(User::id.eq(user_id)).first().await? else {
         return Ok(());
     };
-    let (subject_template, body_template, _) = template_content_for(notification_type).await?;
+    let locale = user_email_locale(user.locale.as_deref());
+    let (subject_template, body_template) = template_for_sending(notification_type, &locale).await?;
     let vars = [
         ("title", title),
         ("body", body),
