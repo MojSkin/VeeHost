@@ -217,6 +217,11 @@ async fn validate_slug(slug: &str, ignore_id: Option<u64>) -> laravel::Result<()
 
 pub async fn store(user: Authenticated<User>, Valid(form): Valid<SaveWebsite>) -> laravel::Result<Redirect> {
     access::authorize(&user, permissions::WEBSITES_MANAGE).await?;
+    if !access::has_permission(&user, permissions::ADMIN_ACCESS).await?
+        && access::user_has_suspended_tenant(&user).await?
+    {
+        return Err(laravel::abort_with(403, "This account is suspended."));
+    }
 
     if !web_server::valid_document_root(&form.document_root) {
         invalid!(document_root => "The document root must be a safe relative path.");
@@ -265,6 +270,9 @@ pub async fn store(user: Authenticated<User>, Valid(form): Valid<SaveWebsite>) -
     };
 
     let tenant = hosting::personal_tenant(&user).await?;
+    if tenant.status != "active" {
+        return Err(laravel::abort_with(403, "This tenant is suspended."));
+    }
 
     if quotas::website_limit_reached(tenant.id).await? {
         invalid!(name => "The tenant has reached its website limit.");
