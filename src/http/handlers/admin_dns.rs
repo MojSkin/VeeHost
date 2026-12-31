@@ -39,6 +39,14 @@ pub struct ProviderRow {
 }
 
 #[derive(Serialize)]
+pub struct ProviderWarning {
+    pub provider_id: u64,
+    pub name: String,
+    pub status: String,
+    pub message: String,
+}
+
+#[derive(Serialize)]
 pub struct ZoneRow {
     pub id: u64,
     pub name: String,
@@ -97,6 +105,27 @@ pub async fn index(user: Authenticated<User>) -> laravel::Result<Page> {
         })
         .collect();
 
+    let warnings: Vec<ProviderWarning> = providers
+        .iter()
+        .filter(|provider| provider.status != "active")
+        .map(|provider| ProviderWarning {
+            provider_id: provider.id,
+            name: provider.name.clone(),
+            status: provider.status.clone(),
+            message: if provider.status == "pending" {
+                format!(
+                    "DNS provider '{}' is pending and not ready to sync zones.",
+                    provider.name
+                )
+            } else {
+                format!(
+                    "DNS provider '{}' is inactive; zone sync may fail until it is active again.",
+                    provider.name
+                )
+            },
+        })
+        .collect();
+
     let zone_rows: Vec<ZoneRow> = zones
         .iter()
         .map(|zone| ZoneRow {
@@ -136,6 +165,7 @@ pub async fn index(user: Authenticated<User>) -> laravel::Result<Page> {
         "Admin/Dns",
         props! {
             providers => provider_rows,
+            warnings => warnings,
             zones => zone_rows,
             syncLogs => log_rows,
             drivers => vec!["powerdns"],

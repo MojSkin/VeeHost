@@ -240,6 +240,64 @@ async fn admins_update_provider_and_rotate_its_api_key(app: Application) -> lara
 }
 
 #[laravel::test]
+async fn admin_dns_shows_warnings_for_pending_and_inactive_providers(app: Application) -> laravel::Result<()> {
+    let admin = admin().await?;
+    let customer = customer().await?;
+
+    app.post("/admin/dns/providers")
+        .acting_as(&admin)
+        .form([
+            ("name", "Healthy PowerDNS"),
+            ("driver", "powerdns"),
+            ("endpoint", "http://127.0.0.1:8081"),
+        ])
+        .await
+        .assert_redirect_to("/admin/dns");
+
+    let pending = create!(DnsProvider {
+        name: "Pending PowerDNS",
+        driver: "powerdns",
+        endpoint: Some("http://127.0.0.1:8082"),
+        status: "pending",
+    })
+    .await?;
+    let inactive = create!(DnsProvider {
+        name: "Inactive PowerDNS",
+        driver: "powerdns",
+        endpoint: Some("http://127.0.0.1:8083"),
+        status: "inactive",
+    })
+    .await?;
+
+    let page = app.get("/admin/dns").acting_as(&admin).await.assert_ok().assert_inertia();
+    let warnings = page
+        .prop("warnings")
+        .and_then(|value| value.as_array().cloned())
+        .expect("warnings prop");
+    assert_eq!(warnings.len(), 2);
+    assert_eq!(warnings[0]["provider_id"].as_u64(), Some(pending.id));
+    assert_eq!(warnings[0]["name"].as_str(), Some("Pending PowerDNS"));
+    assert_eq!(warnings[0]["status"].as_str(), Some("pending"));
+    assert_eq!(
+        warnings[0]["message"].as_str(),
+        Some("DNS provider 'Pending PowerDNS' is pending and not ready to sync zones.")
+    );
+    assert_eq!(warnings[1]["provider_id"].as_u64(), Some(inactive.id));
+    assert_eq!(warnings[1]["name"].as_str(), Some("Inactive PowerDNS"));
+    assert_eq!(warnings[1]["status"].as_str(), Some("inactive"));
+    assert_eq!(
+        warnings[1]["message"].as_str(),
+        Some("DNS provider 'Inactive PowerDNS' is inactive; zone sync may fail until it is active again.")
+    );
+
+    // The active provider has no warning, and customers still cannot view the admin page.
+    assert!(warnings.iter().all(|warning| warning["name"].as_str() != Some("Healthy PowerDNS")));
+    app.get("/admin/dns").acting_as(&customer).await.assert_forbidden();
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn provider_names_are_unique_on_create_and_update(app: Application) -> laravel::Result<()> {
     let admin = admin().await?;
     let value = unique();
