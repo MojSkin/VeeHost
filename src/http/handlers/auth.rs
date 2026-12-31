@@ -8,7 +8,7 @@ use laravel::rate_limit::Limit;
 
 use crate::http::handlers::dashboard;
 use crate::models::User;
-use crate::support::audit;
+use crate::support::{audit, settings};
 
 #[laravel::auth::page(login)]
 pub async fn show_login() -> Page {
@@ -56,6 +56,8 @@ pub struct Register {
 }
 
 pub async fn register(auth: Auth<User>, Valid(form): Valid<Register>) -> laravel::Result<Redirect> {
+    settings::enforce_password(form.password.as_ref()).await?;
+
     let user = create!(User {
         name: &form.name,
         email: &form.email,

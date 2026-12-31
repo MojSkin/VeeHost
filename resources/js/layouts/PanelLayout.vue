@@ -179,6 +179,16 @@ const groups = computed<NavGroup[]>(() => [
                                 },
                             ]
                           : []),
+                      ...(permissions.value.includes('settings.manage')
+                          ? [
+                                {
+                                    href: '/admin/security',
+                                    label: t('Security policy'),
+                                    active: isActive('/admin/security'),
+                                    icon: 'security',
+                                },
+                            ]
+                          : []),
                       ...(permissions.value.includes('translations.manage')
                           ? [
                                 {

@@ -22,6 +22,7 @@ pub const DNS_VIEW: &str = "dns.view";
 pub const DNS_MANAGE: &str = "dns.manage";
 pub const RESELLER_VIEW: &str = "resellers.view";
 pub const RESELLER_MANAGE: &str = "resellers.manage";
+pub const SETTINGS_MANAGE: &str = "settings.manage";
 
 pub const ADMIN_ROLE: &str = "admin";
 pub const SUPER_ADMIN_ROLE: &str = "super_admin";
@@ -46,7 +47,7 @@ pub const CATALOG: &[Definition] = &[
         group_name: "Administration",
     },
     Definition {
-        name: "settings.manage",
+        name: SETTINGS_MANAGE,
         label: "Manage platform settings",
         group_name: "Administration",
     },

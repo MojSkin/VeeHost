@@ -5,6 +5,7 @@ use laravel::prelude::*;
 
 use crate::http::handlers::dashboard;
 use crate::models::User;
+use crate::support::settings;
 
 pub async fn show_forgot_password() -> Page {
     inertia::render("Auth/ForgotPassword", props! {})
@@ -55,6 +56,8 @@ pub async fn reset_password(
     auth: Auth<User>,
     Valid(form): Valid<ResetPassword>,
 ) -> laravel::Result<Redirect> {
+    settings::enforce_password(form.password.as_ref()).await?;
+
     let user = passwords.reset(&form.email, &form.token, &form.password).await?;
 
     auth.login(&user).with_two_factor().await?;
