@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Form } from '@inertiajs/vue3';
+import { computed, ref } from 'vue';
 
 import Badge from '../../components/ui/Badge.vue';
 import Button from '../../components/ui/Button.vue';
@@ -42,6 +43,12 @@ const props = defineProps<{
 }>();
 
 const t = useTranslator();
+const editingId = ref<number | null>(null);
+const editingProvider = computed(() => props.providers.find((provider) => provider.id === editingId.value) ?? null);
+
+function toggleEdit(id: number) {
+    editingId.value = editingId.value === id ? null : id;
+}
 
 function statusVariant(status: string): 'neutral' | 'accent' | 'success' | 'warning' {
     if (status === 'active' || status === 'completed') return 'success';
@@ -122,13 +129,80 @@ function statusVariant(status: string): 'neutral' | 'accent' | 'success' | 'warn
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap tabular-nums">{{ provider.zones_count }}</td>
                             <td class="px-6 py-4 whitespace-nowrap">
-                                <Form v-if="props.canManage" :action="`/admin/dns/providers/${provider.id}/delete`" method="post" v-slot="{ processing }">
-                                    <Button type="submit" variant="ghost" :disabled="processing">{{ t('Delete') }}</Button>
-                                </Form>
+                                <div v-if="props.canManage" class="flex flex-wrap items-center gap-1">
+                                    <Button type="button" variant="secondary" @click="toggleEdit(provider.id)">
+                                        {{ editingId === provider.id ? t('Close') : t('Edit') }}
+                                    </Button>
+                                    <Form :action="`/admin/dns/providers/${provider.id}/delete`" method="post" v-slot="{ processing }">
+                                        <Button type="submit" variant="ghost" :disabled="processing">{{ t('Delete') }}</Button>
+                                    </Form>
+                                </div>
                             </td>
                         </tr>
                     </tbody>
                 </table>
+            </div>
+        </section>
+
+        <section
+            v-if="props.canManage && editingProvider"
+            class="mb-8 rounded-xl border border-zinc-200 bg-white p-5 shadow-xs"
+        >
+            <div class="grid gap-5 lg:grid-cols-2">
+                <div>
+                    <h3 class="mb-3 text-sm font-semibold text-zinc-900">
+                        {{ t('Edit provider') }}: {{ editingProvider.name }}
+                    </h3>
+                    <Form :action="`/admin/dns/providers/${editingProvider.id}/update`" method="post" class="grid gap-3 sm:grid-cols-2" v-slot="{ errors, processing }">
+                        <div class="space-y-1">
+                            <label class="block text-xs font-medium text-zinc-600">{{ t('Name') }}</label>
+                            <input :value="editingProvider.name" name="name" class="block w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm" />
+                            <p v-if="errors.name" class="text-xs text-red-600">{{ errors.name }}</p>
+                        </div>
+                        <div class="space-y-1">
+                            <label class="block text-xs font-medium text-zinc-600">{{ t('Driver') }}</label>
+                            <select name="driver" class="block w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm">
+                                <option v-for="driver in props.drivers" :key="driver" :value="driver" :selected="driver === editingProvider.driver">
+                                    {{ driver }}
+                                </option>
+                            </select>
+                            <p v-if="errors.driver" class="text-xs text-red-600">{{ errors.driver }}</p>
+                        </div>
+                        <div class="space-y-1 sm:col-span-2">
+                            <label class="block text-xs font-medium text-zinc-600">{{ t('Endpoint') }}</label>
+                            <input :value="editingProvider.endpoint ?? ''" name="endpoint" placeholder="http://127.0.0.1:8081" class="block w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm" />
+                            <p v-if="errors.endpoint" class="text-xs text-red-600">{{ errors.endpoint }}</p>
+                        </div>
+                        <div class="space-y-1 sm:col-span-2">
+                            <label class="block text-xs font-medium text-zinc-600">{{ t('New API key (optional)') }}</label>
+                            <input
+                                name="api_key"
+                                type="password"
+                                autocomplete="new-password"
+                                placeholder="Leave blank to keep the current key"
+                                class="block w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+                            />
+                            <p v-if="errors.api_key" class="text-xs text-red-600">{{ errors.api_key }}</p>
+                        </div>
+                        <div class="sm:col-span-2">
+                            <Button type="submit" :disabled="processing">{{ t('Save provider') }}</Button>
+                        </div>
+                    </Form>
+                </div>
+                <div>
+                    <h3 class="mb-3 text-sm font-semibold text-zinc-900">{{ t('Rotate API key') }}</h3>
+                    <p class="mb-3 text-xs text-zinc-600">
+                        {{ t('Replace the stored API key with a new key. The current key stays active until you submit a new one.') }}
+                    </p>
+                    <Form :action="`/admin/dns/providers/${editingProvider.id}/rotate-key`" method="post" class="flex flex-wrap items-end gap-3" v-slot="{ errors, processing }">
+                        <div class="min-w-56 flex-1 space-y-1">
+                            <label class="block text-xs font-medium text-zinc-600">{{ t('New API key') }}</label>
+                            <input name="api_key" type="password" autocomplete="new-password" class="block w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm" />
+                            <p v-if="errors.api_key" class="text-xs text-red-600">{{ errors.api_key }}</p>
+                        </div>
+                        <Button type="submit" variant="secondary" :disabled="processing">{{ t('Rotate key') }}</Button>
+                    </Form>
+                </div>
             </div>
         </section>
 

@@ -157,6 +157,8 @@ pub fn routes(route: &mut Router) {
         route.post("/admin/security", admin_security::update);
         route.get("/admin/dns", admin_dns::index);
         route.post("/admin/dns/providers", admin_dns::store_provider);
+        route.post("/admin/dns/providers/{provider}/update", admin_dns::update_provider);
+        route.post("/admin/dns/providers/{provider}/rotate-key", admin_dns::rotate_provider_key);
         route.post("/admin/dns/providers/{provider}/delete", admin_dns::destroy_provider);
         route.post("/admin/plans", admin_billing::store);
         route.post("/admin/plans/{plan}/update", admin_billing::update);
