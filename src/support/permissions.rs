@@ -3,6 +3,7 @@ pub const TRANSLATIONS_MANAGE: &str = "translations.manage";
 pub const ROLES_VIEW: &str = "roles.view";
 pub const ROLES_MANAGE: &str = "roles.manage";
 pub const USERS_VIEW: &str = "users.view";
+pub const USERS_MANAGE: &str = "users.manage";
 pub const AUDIT_VIEW: &str = "audit.view";
 pub const NODES_VIEW: &str = "nodes.view";
 pub const NODES_MANAGE: &str = "nodes.manage";
@@ -67,7 +68,7 @@ pub const CATALOG: &[Definition] = &[
         group_name: "Access control",
     },
     Definition {
-        name: "users.manage",
+        name: USERS_MANAGE,
         label: "Create, update and suspend users",
         group_name: "Access control",
     },

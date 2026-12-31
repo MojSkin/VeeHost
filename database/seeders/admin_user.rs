@@ -13,7 +13,7 @@ pub async fn admin_user() -> laravel::Result<()> {
     let password = "P@ssw0rd";
 
     let role = Role::query()
-        .filter(Role::name.eq(catalog::ADMIN_ROLE))
+        .filter(Role::name.eq(catalog::SUPER_ADMIN_ROLE))
         .first_or_fail()
         .await?;
 
