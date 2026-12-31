@@ -19,14 +19,20 @@ type MailSettingsRow = {
     configured: boolean;
 };
 
-type EmailTemplateRow = {
-    key: string;
-    label: string;
+type EmailTemplateLocaleRow = {
+    locale: string;
+    locale_name: string;
     subject: string;
     body: string;
     is_custom: boolean;
+};
+
+type EmailTemplateRow = {
+    key: string;
+    label: string;
     default_subject: string;
     default_body: string;
+    translations: EmailTemplateLocaleRow[];
 };
 
 type EmailLogRow = {
@@ -60,12 +66,21 @@ const t = useTranslator();
 const placeholders = ['{{title}}', '{{body}}', '{{level}}', '{{notification_type}}', '{{user_name}}'];
 const drafts = reactive<Record<string, TemplateDraft>>({});
 
+function draftKey(key: string, locale: string): string {
+    return `${key}:${locale}`;
+}
+
 watch(
     () => props.templates,
     (templates) => {
         for (const key of Object.keys(drafts)) delete drafts[key];
         for (const template of templates) {
-            drafts[template.key] = { subject: template.subject, body: template.body };
+            for (const translation of template.translations) {
+                drafts[draftKey(template.key, translation.locale)] = {
+                    subject: translation.subject,
+                    body: translation.body,
+                };
+            }
         }
     },
     { immediate: true, deep: true },
@@ -173,51 +188,72 @@ function statusVariant(status: string): 'neutral' | 'accent' | 'success' | 'warn
         <section class="mb-8">
             <h2 class="text-base font-semibold">{{ t('Notification email templates') }}</h2>
             <p class="mt-1 text-sm text-zinc-600">
-                {{ t('Edit the subject and body used for each notification type. Placeholders:') }}
+                {{ t('Edit the subject and body for each notification type and language. Emails use the language of the recipient. Placeholders:') }}
                 <code v-for="placeholder in placeholders" :key="placeholder" class="me-1 font-mono text-xs">{{ placeholder }}</code>
             </p>
-            <div v-if="props.canManage" class="mt-4 grid gap-5 lg:grid-cols-3">
+            <div v-if="props.canManage" class="mt-4 space-y-5">
                 <article v-for="template in props.templates" :key="template.key" class="rounded-xl border border-zinc-200 bg-white p-5 shadow-xs">
-                    <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-                        <h3 class="text-sm font-semibold text-zinc-900">{{ t(template.label) }}</h3>
-                        <Badge :variant="template.is_custom ? 'accent' : 'neutral'">
-                            {{ template.is_custom ? t('Custom') : t('Default') }}
-                        </Badge>
-                    </div>
-                    <Form :action="`/admin/email/templates/${template.key}`" method="post" class="space-y-3" v-slot="{ errors, processing }">
-                        <div class="space-y-1">
-                            <label class="block text-xs font-medium text-zinc-600">{{ t('Subject') }}</label>
-                            <input v-model="drafts[template.key].subject" name="subject" class="block w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm" />
-                            <p v-if="errors.subject" class="text-xs text-red-600">{{ errors.subject }}</p>
-                        </div>
-                        <div class="space-y-1">
-                            <label class="block text-xs font-medium text-zinc-600">{{ t('Body') }}</label>
-                            <textarea v-model="drafts[template.key].body" name="body" rows="4" class="block w-full rounded-lg border border-zinc-300 px-3 py-2 font-mono text-xs"></textarea>
-                            <p v-if="errors.body" class="text-xs text-red-600">{{ errors.body }}</p>
-                        </div>
-                        <div class="rounded-lg border border-zinc-200 bg-zinc-50 p-3">
-                            <p class="mb-1 text-xs font-semibold text-zinc-700">{{ t('Preview with sample values') }}</p>
-                            <p class="mb-2 text-xs text-zinc-500">
-                                {{ t('Title:') }} {{ sampleValues.title }} · {{ t('Body:') }} {{ sampleValues.body }} ·
-                                {{ t('Level:') }} {{ sampleValues.level }} · {{ t('User:') }} {{ sampleValues.user_name }} ·
-                                {{ t('Type:') }} {{ template.key }}
-                            </p>
-                            <p class="text-xs text-zinc-500">{{ t('Subject') }}</p>
-                            <p class="text-sm font-medium break-words text-zinc-900">
-                                {{ renderPreview(template.key, drafts[template.key].subject) }}
-                            </p>
-                            <p class="mt-2 text-xs text-zinc-500">{{ t('Body') }}</p>
-                            <p class="text-sm break-words whitespace-pre-wrap text-zinc-900">
-                                {{ renderPreview(template.key, drafts[template.key].body) }}
-                            </p>
-                        </div>
-                        <div class="flex flex-wrap items-center gap-2">
-                            <Button type="submit" variant="secondary" :disabled="processing">{{ t('Save template') }}</Button>
-                            <Form v-if="template.is_custom" :action="`/admin/email/templates/${template.key}/reset`" method="post" v-slot="{ processing: resetting }">
+                    <h3 class="text-base font-semibold text-zinc-900">{{ t(template.label) }}</h3>
+                    <div class="mt-4 grid gap-4 xl:grid-cols-2">
+                        <section
+                            v-for="translation in template.translations"
+                            :key="translation.locale"
+                            class="rounded-lg border border-zinc-200 p-4"
+                        >
+                            <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+                                <h4 class="text-sm font-semibold text-zinc-900">
+                                    {{ translation.locale_name }}
+                                    <span class="ms-1 font-mono text-xs font-normal text-zinc-500">{{ translation.locale }}</span>
+                                </h4>
+                                <Badge :variant="translation.is_custom ? 'accent' : 'neutral'">
+                                    {{ translation.is_custom ? t('Custom') : t('Default') }}
+                                </Badge>
+                            </div>
+                            <Form :action="`/admin/email/templates/${template.key}`" method="post" class="space-y-3" v-slot="{ errors, processing }">
+                                <input type="hidden" name="locale" :value="translation.locale" />
+                                <div class="space-y-1">
+                                    <label class="block text-xs font-medium text-zinc-600">{{ t('Subject') }}</label>
+                                    <input v-model="drafts[draftKey(template.key, translation.locale)].subject" name="subject" class="block w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm" />
+                                    <p v-if="errors.subject" class="text-xs text-red-600">{{ errors.subject }}</p>
+                                </div>
+                                <div class="space-y-1">
+                                    <label class="block text-xs font-medium text-zinc-600">{{ t('Body') }}</label>
+                                    <textarea v-model="drafts[draftKey(template.key, translation.locale)].body" name="body" rows="4" class="block w-full rounded-lg border border-zinc-300 px-3 py-2 font-mono text-xs"></textarea>
+                                    <p v-if="errors.body" class="text-xs text-red-600">{{ errors.body }}</p>
+                                </div>
+                                <p v-if="errors.locale" class="text-xs text-red-600">{{ errors.locale }}</p>
+                                <div class="rounded-lg border border-zinc-200 bg-zinc-50 p-3">
+                                    <p class="mb-1 text-xs font-semibold text-zinc-700">{{ t('Preview with sample values') }}</p>
+                                    <p class="mb-2 text-xs text-zinc-500">
+                                        {{ t('Title:') }} {{ sampleValues.title }} · {{ t('Body:') }} {{ sampleValues.body }} ·
+                                        {{ t('Level:') }} {{ sampleValues.level }} · {{ t('User:') }} {{ sampleValues.user_name }} ·
+                                        {{ t('Type:') }} {{ template.key }}
+                                    </p>
+                                    <p class="text-xs text-zinc-500">{{ t('Subject') }}</p>
+                                    <p class="text-sm font-medium break-words text-zinc-900">
+                                        {{ renderPreview(template.key, drafts[draftKey(template.key, translation.locale)].subject) }}
+                                    </p>
+                                    <p class="mt-2 text-xs text-zinc-500">{{ t('Body') }}</p>
+                                    <p class="text-sm break-words whitespace-pre-wrap text-zinc-900">
+                                        {{ renderPreview(template.key, drafts[draftKey(template.key, translation.locale)].body) }}
+                                    </p>
+                                </div>
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <Button type="submit" variant="secondary" :disabled="processing">{{ t('Save template') }}</Button>
+                                </div>
+                            </Form>
+                            <Form
+                                v-if="translation.is_custom"
+                                :action="`/admin/email/templates/${template.key}/reset`"
+                                method="post"
+                                class="mt-2"
+                                v-slot="{ processing: resetting }"
+                            >
+                                <input type="hidden" name="locale" :value="translation.locale" />
                                 <Button type="submit" variant="ghost" :disabled="resetting">{{ t('Reset to default') }}</Button>
                             </Form>
-                        </div>
-                    </Form>
+                        </section>
+                    </div>
                 </article>
             </div>
         </section>

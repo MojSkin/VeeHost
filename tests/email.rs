@@ -9,7 +9,7 @@ use app::models::{EmailLog, EmailTemplate, Notification, Role, Tenant, User};
 use app::support::notifications;
 use app::support::permissions as catalog;
 use base64::Engine;
-use laravel::model::create;
+use laravel::model::{create, update};
 use laravel::testing::prelude::*;
 
 async fn admin() -> laravel::Result<User> {
@@ -353,40 +353,42 @@ async fn admins_edit_notification_templates_and_emails_use_them(app: Application
     // Customers cannot edit templates.
     app.post("/admin/email/templates/monitoring")
         .acting_as(&owner)
-        .form([("subject", "Hack"), ("body", "Hack")])
+        .form([("locale", "en"), ("subject", "Hack"), ("body", "Hack")])
         .await
         .assert_forbidden();
 
     // Unknown types return 404; empty fields fail validation.
     app.post("/admin/email/templates/unknown")
         .acting_as(&admin)
-        .form([("subject", "Hi"), ("body", "Body")])
+        .form([("locale", "en"), ("subject", "Hi"), ("body", "Body")])
         .await
         .assert_not_found();
     app.post("/admin/email/templates/monitoring")
         .acting_as(&admin)
         .from("/admin/email")
-        .form([("subject", "   "), ("body", "Body")])
+        .form([("locale", "en"), ("subject", "   "), ("body", "Body")])
         .await
         .assert_redirect_back_with_errors(&["subject"]);
     app.post("/admin/email/templates/monitoring")
         .acting_as(&admin)
         .from("/admin/email")
-        .form([("subject", "Subject"), ("body", "   ")])
+        .form([("locale", "en"), ("subject", "Subject"), ("body", "   ")])
         .await
         .assert_redirect_back_with_errors(&["body"]);
 
     // Defaults are shown before customization.
     let page = app.get("/admin/email").acting_as(&admin).await.assert_ok().assert_inertia();
     assert_eq!(page.prop("templates.1.key").and_then(|value| value.as_str()), Some("monitoring"));
-    assert_eq!(page.prop("templates.1.is_custom").and_then(|value| value.as_bool()), Some(false));
-    assert_eq!(page.prop("templates.1.subject").and_then(|value| value.as_str()), Some("{{title}}"));
-    assert_eq!(page.prop("templates.1.body").and_then(|value| value.as_str()), Some("{{body}}"));
+    assert_eq!(page.prop("templates.1.translations.0.locale").and_then(|value| value.as_str()), Some("en"));
+    assert_eq!(page.prop("templates.1.translations.0.is_custom").and_then(|value| value.as_bool()), Some(false));
+    assert_eq!(page.prop("templates.1.translations.0.subject").and_then(|value| value.as_str()), Some("{{title}}"));
+    assert_eq!(page.prop("templates.1.translations.0.body").and_then(|value| value.as_str()), Some("{{body}}"));
 
     // Save a custom monitoring template through the admin form.
     app.post("/admin/email/templates/monitoring")
         .acting_as(&admin)
         .form([
+            ("locale", "en"),
             ("subject", "[{{level}}] {{title}} for {{user_name}}"),
             ("body", "Hello {{user_name}},\n{{body}}\nType={{notification_type}}"),
         ])
@@ -394,12 +396,12 @@ async fn admins_edit_notification_templates_and_emails_use_them(app: Application
         .assert_redirect_to("/admin/email");
 
     let page = app.get("/admin/email").acting_as(&admin).await.assert_ok().assert_inertia();
-    assert_eq!(page.prop("templates.1.is_custom").and_then(|value| value.as_bool()), Some(true));
+    assert_eq!(page.prop("templates.1.translations.0.is_custom").and_then(|value| value.as_bool()), Some(true));
     assert_eq!(
-        page.prop("templates.1.subject").and_then(|value| value.as_str()),
+        page.prop("templates.1.translations.0.subject").and_then(|value| value.as_str()),
         Some("[{{level}}] {{title}} for {{user_name}}")
     );
-    assert_eq!(page.prop("templates.0.is_custom").and_then(|value| value.as_bool()), Some(false));
+    assert_eq!(page.prop("templates.0.translations.0.is_custom").and_then(|value| value.as_bool()), Some(false));
 
     let tenant = create!(Tenant {
         parent_id: None,
@@ -476,6 +478,7 @@ async fn admins_reset_notification_email_templates_to_default(app: Application) 
     app.post("/admin/email/templates/monitoring")
         .acting_as(&admin)
         .form([
+            ("locale", "en"),
             ("subject", "Custom: {{title}}"),
             ("body", "Custom body for {{user_name}}: {{body}}"),
         ])
@@ -483,17 +486,19 @@ async fn admins_reset_notification_email_templates_to_default(app: Application) 
         .assert_redirect_to("/admin/email");
 
     let stored = EmailTemplate::query()
-        .filter(EmailTemplate::notification_type.eq("monitoring"))
+        .filter(EmailTemplate::notification_type.eq("monitoring") & EmailTemplate::locale.eq("en"))
         .first_or_fail()
         .await?;
 
     // Customers cannot reset templates, and unknown types return 404.
     app.post("/admin/email/templates/monitoring/reset")
         .acting_as(&owner)
+        .form([("locale", "en")])
         .await
         .assert_forbidden();
     app.post("/admin/email/templates/unknown/reset")
         .acting_as(&admin)
+        .form([("locale", "en")])
         .await
         .assert_not_found();
     assert!(
@@ -507,6 +512,7 @@ async fn admins_reset_notification_email_templates_to_default(app: Application) 
     // Resetting removes the custom row and restores the default template.
     app.post("/admin/email/templates/monitoring/reset")
         .acting_as(&admin)
+        .form([("locale", "en")])
         .await
         .assert_redirect_to("/admin/email");
     assert!(
@@ -518,13 +524,14 @@ async fn admins_reset_notification_email_templates_to_default(app: Application) 
     );
 
     let page = app.get("/admin/email").acting_as(&admin).await.assert_ok().assert_inertia();
-    assert_eq!(page.prop("templates.1.is_custom").and_then(|value| value.as_bool()), Some(false));
-    assert_eq!(page.prop("templates.1.subject").and_then(|value| value.as_str()), Some("{{title}}"));
-    assert_eq!(page.prop("templates.1.body").and_then(|value| value.as_str()), Some("{{body}}"));
+    assert_eq!(page.prop("templates.1.translations.0.is_custom").and_then(|value| value.as_bool()), Some(false));
+    assert_eq!(page.prop("templates.1.translations.0.subject").and_then(|value| value.as_str()), Some("{{title}}"));
+    assert_eq!(page.prop("templates.1.translations.0.body").and_then(|value| value.as_str()), Some("{{body}}"));
 
     // Resetting an already-default template is harmless.
     app.post("/admin/email/templates/monitoring/reset")
         .acting_as(&admin)
+        .form([("locale", "en")])
         .await
         .assert_redirect_to("/admin/email");
 
@@ -553,6 +560,184 @@ async fn admins_reset_notification_email_templates_to_default(app: Application) 
         .await?;
     assert_eq!(email.status, "sent");
     assert_eq!(email.body, "Disk is 96%.");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn notification_email_templates_are_localized_and_follow_user_locale(app: Application) -> laravel::Result<()> {
+    let admin = admin().await?;
+    let owner = customer().await?;
+    let mut persian = customer().await?;
+    update!(persian { locale: Some("fa_ir".to_owned()) }).await?;
+    let mut german = customer().await?;
+    update!(german { locale: Some("de".to_owned()) }).await?;
+    let mock = MockSmtp::start();
+
+    app.post("/admin/email")
+        .acting_as(&admin)
+        .form([
+            ("from_address", "panel@example.com"),
+            ("host", "127.0.0.1"),
+            ("port", mock.port.to_string().as_str()),
+            ("encryption", "none"),
+        ])
+        .await
+        .assert_redirect_to("/admin/email");
+
+    // An unknown language is rejected and saves no template.
+    app.post("/admin/email/templates/monitoring")
+        .acting_as(&admin)
+        .from("/admin/email")
+        .form([("locale", "xx"), ("subject", "Bad"), ("body", "Bad")])
+        .await
+        .assert_redirect_back_with_errors(&["locale"]);
+    assert_eq!(
+        EmailTemplate::query()
+            .filter(EmailTemplate::notification_type.eq("monitoring"))
+            .count()
+            .await?,
+        0
+    );
+
+    // Save separate English and Persian templates for the same notification type.
+    app.post("/admin/email/templates/monitoring")
+        .acting_as(&admin)
+        .form([
+            ("locale", "en"),
+            ("subject", "EN: {{title}}"),
+            ("body", "EN body for {{user_name}}: {{body}}"),
+        ])
+        .await
+        .assert_redirect_to("/admin/email");
+    app.post("/admin/email/templates/monitoring")
+        .acting_as(&admin)
+        .form([
+            ("locale", "fa_ir"),
+            ("subject", "FA: {{title}}"),
+            ("body", "FA body for {{user_name}}: {{body}}"),
+        ])
+        .await
+        .assert_redirect_to("/admin/email");
+
+    assert_eq!(
+        EmailTemplate::query()
+            .filter(EmailTemplate::notification_type.eq("monitoring"))
+            .count()
+            .await?,
+        2
+    );
+
+    let page = app.get("/admin/email").acting_as(&admin).await.assert_ok().assert_inertia();
+    assert_eq!(page.prop("templates.1.translations.0.locale").and_then(|value| value.as_str()), Some("en"));
+    assert_eq!(page.prop("templates.1.translations.0.is_custom").and_then(|value| value.as_bool()), Some(true));
+    assert_eq!(page.prop("templates.1.translations.0.subject").and_then(|value| value.as_str()), Some("EN: {{title}}"));
+    assert_eq!(page.prop("templates.1.translations.1.locale").and_then(|value| value.as_str()), Some("fa_ir"));
+    assert_eq!(page.prop("templates.1.translations.1.is_custom").and_then(|value| value.as_bool()), Some(true));
+    assert_eq!(page.prop("templates.1.translations.1.subject").and_then(|value| value.as_str()), Some("FA: {{title}}"));
+
+    for (user, suffix) in [(&owner, "owner"), (&persian, "persian"), (&german, "german")] {
+        create!(Tenant {
+            parent_id: None,
+            name: format!("Locale Tenant {suffix}"),
+            slug: format!("locale-tenant-{suffix}-{}", user.id),
+            owner_id: Some(user.id),
+            status: "active",
+        })
+        .await?;
+    }
+    let owner_tenant = Tenant::query().filter(Tenant::owner_id.eq(owner.id)).first_or_fail().await?;
+    let persian_tenant = Tenant::query().filter(Tenant::owner_id.eq(persian.id)).first_or_fail().await?;
+    let german_tenant = Tenant::query().filter(Tenant::owner_id.eq(german.id)).first_or_fail().await?;
+
+    notifications::notify_tenant_typed(
+        owner_tenant.id,
+        notifications::TYPE_MONITORING,
+        "CPU high",
+        "CPU is 97%.",
+        "critical",
+        None,
+    )
+    .await?;
+    notifications::notify_tenant_typed(
+        persian_tenant.id,
+        notifications::TYPE_MONITORING,
+        "CPU high",
+        "CPU is 97%.",
+        "critical",
+        None,
+    )
+    .await?;
+    notifications::notify_tenant_typed(
+        german_tenant.id,
+        notifications::TYPE_MONITORING,
+        "CPU high",
+        "CPU is 97%.",
+        "critical",
+        None,
+    )
+    .await?;
+
+    // No saved locale uses English.
+    let english_mail = EmailLog::query()
+        .filter(EmailLog::to_email.eq(owner.email.as_str()) & EmailLog::subject.eq("EN: CPU high"))
+        .first_or_fail()
+        .await?;
+    assert!(english_mail.body.contains(&format!("EN body for {}: CPU is 97%.", owner.name)));
+
+    // The Persian user gets the Persian template.
+    let persian_mail = EmailLog::query()
+        .filter(EmailLog::to_email.eq(persian.email.as_str()) & EmailLog::subject.eq("FA: CPU high"))
+        .first_or_fail()
+        .await?;
+    assert!(persian_mail.body.contains(&format!("FA body for {}: CPU is 97%.", persian.name)));
+
+    // A language without its own template falls back to the English template.
+    let german_mail = EmailLog::query()
+        .filter(EmailLog::to_email.eq(german.email.as_str()) & EmailLog::subject.eq("EN: CPU high"))
+        .first_or_fail()
+        .await?;
+    assert!(german_mail.body.contains(&format!("EN body for {}: CPU is 97%.", german.name)));
+
+    let messages = mock.messages();
+    assert!(messages.iter().any(|message| message.contains(&format!("To: <{}>", persian.email)) && message.contains("Subject: FA: CPU high")));
+    assert!(messages.iter().any(|message| message.contains(&format!("To: <{}>", owner.email)) && message.contains("Subject: EN: CPU high")));
+
+    // Resetting the Persian template keeps the English template and falls back to it.
+    app.post("/admin/email/templates/monitoring/reset")
+        .acting_as(&admin)
+        .form([("locale", "fa_ir")])
+        .await
+        .assert_redirect_to("/admin/email");
+    assert!(
+        EmailTemplate::query()
+            .filter(EmailTemplate::notification_type.eq("monitoring") & EmailTemplate::locale.eq("fa_ir"))
+            .first()
+            .await?
+            .is_none()
+    );
+    assert!(
+        EmailTemplate::query()
+            .filter(EmailTemplate::notification_type.eq("monitoring") & EmailTemplate::locale.eq("en"))
+            .first()
+            .await?
+            .is_some()
+    );
+
+    notifications::notify_tenant_typed(
+        persian_tenant.id,
+        notifications::TYPE_MONITORING,
+        "CPU high again",
+        "CPU is 99%.",
+        "critical",
+        None,
+    )
+    .await?;
+    let fallback_mail = EmailLog::query()
+        .filter(EmailLog::to_email.eq(persian.email.as_str()) & EmailLog::subject.eq("EN: CPU high again"))
+        .first_or_fail()
+        .await?;
+    assert!(fallback_mail.body.contains(&format!("EN body for {}: CPU is 99%.", persian.name)));
 
     Ok(())
 }

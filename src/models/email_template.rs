@@ -5,6 +5,7 @@ use laravel::time::Timestamp;
 pub struct EmailTemplate {
     pub id: u64,
     pub notification_type: String,
+    pub locale: String,
     pub subject: String,
     pub body: String,
     pub created_at: Timestamp,

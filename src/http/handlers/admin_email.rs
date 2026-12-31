@@ -3,8 +3,8 @@ use laravel::prelude::*;
 use laravel::validation::invalid;
 use serde::Serialize;
 
-use crate::models::{AdminPolicy, EmailLog, EmailTemplate, User};
-use crate::support::{access, audit, mail, notifications as notification_types, permissions, settings};
+use crate::models::{AdminPolicy, EmailLog, User};
+use crate::support::{access, audit, locales, mail, notifications as notification_types, permissions, settings};
 
 #[laravel::input]
 #[validate(authenticated)]
@@ -34,10 +34,19 @@ pub struct TestEmail {
 #[laravel::input]
 #[validate(authenticated)]
 pub struct SaveTemplate {
+    #[validate(required, max_length(16))]
+    locale: String,
     #[validate(required, max_length(255))]
     subject: String,
     #[validate(required)]
     body: String,
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct ResetTemplate {
+    #[validate(required, max_length(16))]
+    locale: String,
 }
 
 #[derive(Serialize)]
@@ -53,14 +62,21 @@ pub struct MailSettingsRow {
 }
 
 #[derive(Serialize)]
-pub struct EmailTemplateRow {
-    pub key: String,
-    pub label: String,
+pub struct EmailTemplateLocaleRow {
+    pub locale: String,
+    pub locale_name: String,
     pub subject: String,
     pub body: String,
     pub is_custom: bool,
+}
+
+#[derive(Serialize)]
+pub struct EmailTemplateRow {
+    pub key: String,
+    pub label: String,
     pub default_subject: String,
     pub default_body: String,
+    pub translations: Vec<EmailTemplateLocaleRow>,
 }
 
 #[derive(Serialize)]
@@ -78,6 +94,15 @@ pub struct EmailLogRow {
 async fn require_admin(user: &User) -> laravel::Result<()> {
     user.authorize(AdminPolicy::access, ()).await?;
     access::authorize(user, permissions::SETTINGS_MANAGE).await
+}
+
+async fn valid_template_locale(value: &str) -> laravel::Result<String> {
+    let locale = value.trim().to_owned();
+    let available = locales::available().await?;
+    if !available.iter().any(|item| item.code == locale) {
+        invalid!(locale => "This language is not available.");
+    }
+    Ok(locale)
 }
 
 fn clean(value: Option<&str>) -> String {
@@ -126,17 +151,26 @@ pub async fn index(user: Authenticated<User>) -> laravel::Result<Page> {
         .map(row_from_log)
         .collect::<Vec<_>>();
 
+    let available_locales = locales::available().await?;
     let mut templates = Vec::new();
     for (key, label) in notification_types::TYPES {
-        let (subject, body, is_custom) = mail::template_content_for(key).await?;
+        let mut translations = Vec::with_capacity(available_locales.len());
+        for locale in &available_locales {
+            let (subject, body, is_custom) = mail::template_content_for(key, &locale.code).await?;
+            translations.push(EmailTemplateLocaleRow {
+                locale: locale.code.clone(),
+                locale_name: locale.name.clone(),
+                subject,
+                body,
+                is_custom,
+            });
+        }
         templates.push(EmailTemplateRow {
             key: (*key).to_owned(),
             label: (*label).to_owned(),
-            subject,
-            body,
-            is_custom,
             default_subject: mail::DEFAULT_TEMPLATE_SUBJECT.to_owned(),
             default_body: mail::DEFAULT_TEMPLATE_BODY.to_owned(),
+            translations,
         });
     }
 
@@ -233,6 +267,7 @@ pub async fn update_template(
     if !notification_types::valid_type(&template_type) {
         return Err(laravel::abort(404));
     }
+    let locale = valid_template_locale(&form.locale).await?;
     let subject = form.subject.trim().to_owned();
     if subject.is_empty() {
         invalid!(subject => "The email subject is required.");
@@ -248,12 +283,12 @@ pub async fn update_template(
         invalid!(body => "The email body must be at most 20000 characters.");
     }
 
-    mail::save_template(&template_type, &subject, &body).await?;
+    mail::save_template(&template_type, &locale, &subject, &body).await?;
 
     audit::record(
         Some(&user),
         "mail.template_updated",
-        &format!("Updated email template for '{template_type}' notifications"),
+        &format!("Updated email template for '{template_type}' notifications in '{locale}'"),
     )
     .await?;
 
@@ -263,6 +298,7 @@ pub async fn update_template(
 pub async fn reset_template(
     user: Authenticated<User>,
     Params(template_type): Params<String>,
+    Valid(form): Valid<ResetTemplate>,
 ) -> laravel::Result<Redirect> {
     require_admin(&user).await?;
 
@@ -270,19 +306,14 @@ pub async fn reset_template(
     if !notification_types::valid_type(&template_type) {
         return Err(laravel::abort(404));
     }
+    let locale = valid_template_locale(&form.locale).await?;
 
-    let template = EmailTemplate::query()
-        .filter(EmailTemplate::notification_type.eq(template_type.as_str()))
-        .first()
-        .await?;
-    if let Some(template) = template {
-        template.delete().await?;
-    }
+    mail::reset_template(&template_type, &locale).await?;
 
     audit::record(
         Some(&user),
         "mail.template_reset",
-        &format!("Reset email template for '{template_type}' notifications to default"),
+        &format!("Reset email template for '{template_type}' notifications in '{locale}' to default"),
     )
     .await?;
 
