@@ -51,6 +51,8 @@ pub fn routes(route: &mut Router) {
         route.post("/reseller/tenants", reseller::store_tenant);
         route.post("/reseller/tenants/{tenant}/suspend", reseller::suspend_tenant);
         route.post("/reseller/tenants/{tenant}/activate", reseller::activate_tenant);
+        route.post("/reseller/tenants/{tenant}/users", reseller::add_member);
+        route.post("/reseller/tenants/{tenant}/users/{user}/delete", reseller::remove_member);
 
         route.get("/websites", websites::index);
         route.post("/websites", websites::store);

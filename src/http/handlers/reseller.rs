@@ -9,6 +9,20 @@ use crate::support::{access, audit, hosting, permissions, web_server};
 
 #[laravel::input]
 #[validate(authenticated)]
+pub struct AddMemberForm {
+    #[validate(required, max_length(255))]
+    pub identifier: String,
+}
+
+#[derive(Serialize)]
+pub struct TenantUserRow {
+    pub id: u64,
+    pub name: String,
+    pub email: String,
+}
+
+#[laravel::input]
+#[validate(authenticated)]
 pub struct SaveTenant {
     #[validate(required, max_length(255))]
     name: String,
@@ -26,6 +40,7 @@ pub struct TenantRow {
     pub status: String,
     pub owner_email: Option<String>,
     pub websites: usize,
+    pub users: Vec<TenantUserRow>,
 }
 
 /// The tenant the reseller belongs to as owner or member, preferring a root tenant.
@@ -59,6 +74,7 @@ pub async fn index(user: Authenticated<User>) -> laravel::Result<Page> {
     let root = require_root(&user).await?;
 
     let tenants = Tenant::query()
+        .with(Tenant::users)
         .order_by(Tenant::id.asc())
         .get()
         .await?;
@@ -84,6 +100,15 @@ pub async fn index(user: Authenticated<User>) -> laravel::Result<Page> {
             status: tenant.status,
             owner_email,
             websites,
+            users: tenant
+                .users
+                .into_iter()
+                .map(|member| TenantUserRow {
+                    id: member.id,
+                    name: member.name.clone(),
+                    email: member.email.clone(),
+                })
+                .collect(),
         });
     }
 
@@ -179,6 +204,76 @@ async fn change_status(user: &User, tenant_id: u64, status: &str) -> laravel::Re
     .await?;
 
     Ok(Redirect::to("/reseller").with("status", format!("Tenant {name} is now {status}.")))
+}
+
+async fn managed_child_tenant(user: &User, tenant_id: u64) -> laravel::Result<Tenant> {
+    let root = require_root(user).await?;
+    let Some(tenant) = Tenant::query().filter(Tenant::id.eq(tenant_id)).first().await? else {
+        return Err(laravel::abort(404));
+    };
+    if tenant.parent_id != Some(root.id) {
+        return Err(laravel::abort(403));
+    }
+    Ok(tenant)
+}
+
+pub async fn add_member(
+    user: Authenticated<User>,
+    Params(tenant_id): Params<u64>,
+    Valid(form): Valid<AddMemberForm>,
+) -> laravel::Result<Redirect> {
+    access::authorize(&user, permissions::RESELLER_MANAGE).await?;
+    let tenant = managed_child_tenant(&user, tenant_id).await?;
+
+    let identifier = form.identifier.trim().to_owned();
+    let Some(member) = User::query()
+        .filter(User::email.eq(&identifier) | User::name.eq(&identifier))
+        .first()
+        .await?
+    else {
+        invalid!(identifier => "No user matches this email or name.");
+    };
+
+    let members = tenant.users().get().await?;
+    if members.iter().any(|existing| existing.id == member.id) {
+        invalid!(identifier => "This user is already a member of the tenant.");
+    }
+
+    tenant.users().attach(member.id).await?;
+
+    audit::record(
+        Some(&user),
+        "reseller.tenant_member_added",
+        &format!("Added {} to reseller tenant '{}'", member.email, tenant.name),
+    )
+    .await?;
+
+    Ok(Redirect::to("/reseller").with("status", format!("{} was added to {}.", member.email, tenant.name)))
+}
+
+pub async fn remove_member(
+    user: Authenticated<User>,
+    Params((tenant_id, user_id)): Params<(u64, u64)>,
+) -> laravel::Result<Redirect> {
+    access::authorize(&user, permissions::RESELLER_MANAGE).await?;
+    let tenant = managed_child_tenant(&user, tenant_id).await?;
+
+    let members = tenant.users().get().await?;
+    let Some(member) = members.iter().find(|existing| existing.id == user_id) else {
+        return Err(laravel::abort(404));
+    };
+    let email = member.email.clone();
+
+    tenant.users().detach(user_id).await?;
+
+    audit::record(
+        Some(&user),
+        "reseller.tenant_member_removed",
+        &format!("Removed {} from reseller tenant '{}'", email, tenant.name),
+    )
+    .await?;
+
+    Ok(Redirect::to("/reseller").with("status", format!("{} was removed from {}.", email, tenant.name)))
 }
 
 pub async fn suspend_tenant(user: Authenticated<User>, Params(tenant_id): Params<u64>) -> laravel::Result<Redirect> {

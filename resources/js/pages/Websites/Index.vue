@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Form, Link } from '@inertiajs/vue3';
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 
 import Badge from '../../components/ui/Badge.vue';
 import { validateRequired } from '../../lib/validation';
@@ -56,10 +56,17 @@ type NodeOption = {
     status: string;
 };
 
+type TenantOption = {
+    id: number;
+    name: string;
+    slug: string;
+};
+
 const props = defineProps<{
     websites: WebsiteRow[];
     websiteTypes: string[];
     runtimeProfiles: RuntimeProfile[];
+    tenants: TenantOption[];
     nodes: NodeOption[];
     canManage: boolean;
 }>();
@@ -67,6 +74,12 @@ const props = defineProps<{
 const t = useTranslator();
 
 const websiteForm = ref<any>(null);
+const editingId = ref<number | null>(null);
+const editingWebsite = computed(() => props.websites.find((website) => website.id === editingId.value) ?? null);
+
+function toggleEdit(id: number) {
+    editingId.value = editingId.value === id ? null : id;
+}
 const domainForms = ref<Record<number, any>>({});
 
 function validateWebsite() {
@@ -213,6 +226,19 @@ function documentRootLabel(root: string): string {
                     </select>
                     <p v-if="errors.node_id" class="text-sm text-red-600">{{ errors.node_id }}</p>
                 </div>
+                <div v-if="props.tenants.length > 1" class="space-y-1.5">
+                    <label for="tenant_id" class="block text-sm font-medium text-zinc-800">{{ t('Tenant') }}</label>
+                    <select
+                        id="tenant_id"
+                        name="tenant_id"
+                        class="block w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+                    >
+                        <option v-for="tenant in props.tenants" :key="tenant.id" :value="tenant.id">
+                            {{ tenant.name }} ({{ tenant.slug }})
+                        </option>
+                    </select>
+                    <p v-if="errors.tenant_id" class="text-sm text-red-600">{{ errors.tenant_id }}</p>
+                </div>
                 <div class="space-y-1.5">
                     <label for="upstream_port" class="block text-sm font-medium text-zinc-800">{{
                         t('Upstream port')
@@ -227,6 +253,55 @@ function documentRootLabel(root: string): string {
                 </div>
                 <div class="flex items-end sm:col-span-2">
                     <Button type="submit" :disabled="processing">{{ t('Create website') }}</Button>
+                </div>
+            </Form>
+        </section>
+
+        <section v-if="canManage && editingWebsite" class="mb-8 rounded-xl border border-zinc-200 bg-white p-5 shadow-xs">
+            <h2 class="mb-4 text-base font-semibold">{{ t('Edit website') }}: {{ editingWebsite.name }}</h2>
+            <Form :action="`/websites/${editingWebsite.id}/update`" method="post" class="grid gap-4 sm:grid-cols-2" v-slot="{ errors, processing }">
+                <div class="space-y-1.5">
+                    <label :for="`edit-name-${editingWebsite.id}`" class="block text-sm font-medium text-zinc-800">{{ t('Name') }}</label>
+                    <input :id="`edit-name-${editingWebsite.id}`" :value="editingWebsite.name" name="name" type="text" class="block w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm" />
+                    <p v-if="errors.name" class="text-sm text-red-600">{{ errors.name }}</p>
+                </div>
+                <div class="space-y-1.5">
+                    <label :for="`edit-type-${editingWebsite.id}`" class="block text-sm font-medium text-zinc-800">{{ t('Website type') }}</label>
+                    <select :id="`edit-type-${editingWebsite.id}`" name="website_type" class="block w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm">
+                        <option v-for="type in props.websiteTypes" :key="type" :value="type" :selected="type === editingWebsite.website_type">{{ type }}</option>
+                    </select>
+                    <p v-if="errors.website_type" class="text-sm text-red-600">{{ errors.website_type }}</p>
+                </div>
+                <div class="space-y-1.5">
+                    <label :for="`edit-root-${editingWebsite.id}`" class="block text-sm font-medium text-zinc-800">{{ t('Document root') }}</label>
+                    <input :id="`edit-root-${editingWebsite.id}`" :value="editingWebsite.document_root" name="document_root" type="text" class="block w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm" />
+                    <p v-if="errors.document_root" class="text-sm text-red-600">{{ errors.document_root }}</p>
+                </div>
+                <div class="space-y-1.5">
+                    <label :for="`edit-slug-${editingWebsite.id}`" class="block text-sm font-medium text-zinc-800">{{ t('Slug') }}</label>
+                    <input :id="`edit-slug-${editingWebsite.id}`" :value="editingWebsite.slug" name="slug" type="text" class="block w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm" />
+                    <p v-if="errors.slug" class="text-sm text-red-600">{{ errors.slug }}</p>
+                </div>
+                <div class="space-y-1.5">
+                    <label :for="`edit-php-${editingWebsite.id}`" class="block text-sm font-medium text-zinc-800">{{ t('PHP version') }}</label>
+                    <input :id="`edit-php-${editingWebsite.id}`" :value="editingWebsite.php_version ?? ''" name="php_version" type="text" placeholder="8.3" class="block w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm" />
+                    <p v-if="errors.php_version" class="text-sm text-red-600">{{ errors.php_version }}</p>
+                </div>
+                <div class="space-y-1.5">
+                    <label :for="`edit-node-${editingWebsite.id}`" class="block text-sm font-medium text-zinc-800">{{ t('Server node') }}</label>
+                    <select :id="`edit-node-${editingWebsite.id}`" name="node_id" class="block w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm">
+                        <option value="" :selected="editingWebsite.node_id === null">{{ t('No node') }}</option>
+                        <option v-for="node in props.nodes" :key="node.id" :value="node.id" :selected="node.id === editingWebsite.node_id">{{ node.name }} ({{ node.status }})</option>
+                    </select>
+                    <p v-if="errors.node_id" class="text-sm text-red-600">{{ errors.node_id }}</p>
+                </div>
+                <div class="space-y-1.5">
+                    <label :for="`edit-port-${editingWebsite.id}`" class="block text-sm font-medium text-zinc-800">{{ t('Upstream port') }}</label>
+                    <input :id="`edit-port-${editingWebsite.id}`" :value="editingWebsite.upstream_port ?? ''" name="upstream_port" type="number" class="block w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm" />
+                    <p v-if="errors.upstream_port" class="text-sm text-red-600">{{ errors.upstream_port }}</p>
+                </div>
+                <div class="flex items-end sm:col-span-2">
+                    <Button type="submit" :disabled="processing">{{ t('Save website') }}</Button>
                 </div>
             </Form>
         </section>
@@ -277,6 +352,9 @@ function documentRootLabel(root: string): string {
                             {{ t('DNS') }}
                         </Link>
                         <template v-if="canManage">
+                            <Button type="button" variant="secondary" @click="toggleEdit(website.id)">
+                                {{ editingId === website.id ? t('Close') : t('Edit') }}
+                            </Button>
                             <Form :action="`/websites/${website.id}/sync`" method="post" v-slot="{ processing }">
                                 <Button type="submit" variant="secondary" :disabled="processing">{{
                                     t('Regenerate config')

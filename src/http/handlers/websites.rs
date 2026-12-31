@@ -6,7 +6,7 @@ use laravel::validation::invalid;
 use serde::Serialize;
 use serde_json::json;
 
-use crate::models::{Domain, Node, RuntimeProfile, SslCertificate, User, Website, WebsitePolicy};
+use crate::models::{Domain, Node, RuntimeProfile, SslCertificate, Tenant, User, Website, WebsitePolicy};
 use crate::support::{access, audit, hosting, permissions, quotas, scheduler, web_server};
 
 #[derive(Serialize)]
@@ -29,6 +29,13 @@ pub struct QuotaRow {
     pub databases: i64,
     pub processes: i64,
     pub cron_jobs: i64,
+}
+
+#[derive(Serialize)]
+pub struct TenantOptionRow {
+    pub id: u64,
+    pub name: String,
+    pub slug: String,
 }
 
 #[derive(Serialize)]
@@ -133,6 +140,21 @@ pub async fn index(user: Authenticated<User>) -> laravel::Result<Page> {
         });
     }
 
+    let all_tenants = Tenant::query().order_by(Tenant::id.asc()).get().await?;
+    let mut tenant_options = Vec::new();
+    for tenant in all_tenants {
+        if tenant.status != "active" {
+            continue;
+        }
+        if access::can_access_tenant(&user, tenant.id).await? {
+            tenant_options.push(TenantOptionRow {
+                id: tenant.id,
+                name: tenant.name,
+                slug: tenant.slug,
+            });
+        }
+    }
+
     let nodes = Node::query().order_by(Node::name.asc()).get().await?;
     let node_options: Vec<serde_json::Value> = nodes
         .iter()
@@ -145,6 +167,7 @@ pub async fn index(user: Authenticated<User>) -> laravel::Result<Page> {
             websites => rows,
             websiteTypes => web_server::SITE_TYPES,
             runtimeProfiles => runtime_profiles,
+            tenants => tenant_options,
             nodes => node_options,
             canManage => access::has_permission(&user, permissions::WEBSITES_MANAGE).await?,
         },
@@ -166,6 +189,8 @@ pub struct SaveWebsite {
     slug: Option<String>,
     upstream_port: Option<i32>,
     node_id: Option<u64>,
+    #[serde(default)]
+    tenant_id: Option<u64>,
 }
 
 fn normalized_php_version(form: &SaveWebsite) -> Option<String> {
@@ -269,7 +294,18 @@ pub async fn store(user: Authenticated<User>, Valid(form): Valid<SaveWebsite>) -
         None => scheduler::choose_node().await?,
     };
 
-    let tenant = hosting::personal_tenant(&user).await?;
+    let tenant = match form.tenant_id {
+        Some(tenant_id) => {
+            let Some(tenant) = Tenant::query().filter(Tenant::id.eq(tenant_id)).first().await? else {
+                invalid!(tenant_id => "The selected tenant does not exist.");
+            };
+            if !access::can_access_tenant(&user, tenant.id).await? {
+                return Err(laravel::abort(403));
+            }
+            tenant
+        }
+        None => hosting::personal_tenant(&user).await?,
+    };
     if tenant.status != "active" {
         return Err(laravel::abort_with(403, "This tenant is suspended."));
     }
@@ -280,7 +316,7 @@ pub async fn store(user: Authenticated<User>, Valid(form): Valid<SaveWebsite>) -
 
     let mut website = create!(Website {
         tenant_id: tenant.id,
-        owner_id: Some(user.id),
+        owner_id: tenant.owner_id.or(Some(user.id)),
         node_id,
         runtime_profile_id: Some(runtime.id),
         name: form.name.trim(),
