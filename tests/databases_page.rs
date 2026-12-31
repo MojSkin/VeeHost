@@ -15,6 +15,7 @@ async fn customer() -> laravel::Result<User> {
 
 async fn website(user: &User, suffix: &str) -> laravel::Result<Website> {
     let tenant = create!(Tenant {
+        parent_id: None,
         name: format!("Databases Page Tenant {suffix}"),
         slug: format!("databases-page-tenant-{suffix}"),
         owner_id: Some(user.id),

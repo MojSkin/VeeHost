@@ -37,6 +37,7 @@ async fn customer() -> laravel::Result<User> {
 async fn site(user: &User) -> laravel::Result<Website> {
     let id = unique_id();
     let tenant = create!(Tenant {
+        parent_id: None,
         name: format!("Cron Tenant {id}"),
         slug: format!("cron-tenant-{id}"),
         owner_id: Some(user.id),

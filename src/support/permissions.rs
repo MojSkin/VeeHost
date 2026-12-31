@@ -20,10 +20,13 @@ pub const BILLING_VIEW: &str = "billing.view";
 pub const BILLING_MANAGE: &str = "billing.manage";
 pub const DNS_VIEW: &str = "dns.view";
 pub const DNS_MANAGE: &str = "dns.manage";
+pub const RESELLER_VIEW: &str = "resellers.view";
+pub const RESELLER_MANAGE: &str = "resellers.manage";
 
 pub const ADMIN_ROLE: &str = "admin";
 pub const SUPER_ADMIN_ROLE: &str = "super_admin";
 pub const CUSTOMER_ROLE: &str = "customer";
+pub const RESELLER_ROLE: &str = "reseller";
 
 pub struct Definition {
     pub name: &'static str,
@@ -108,6 +111,16 @@ pub const CATALOG: &[Definition] = &[
         group_name: "Infrastructure",
     },
     Definition {
+        name: RESELLER_VIEW,
+        label: "View reseller tenants",
+        group_name: "Business",
+    },
+    Definition {
+        name: RESELLER_MANAGE,
+        label: "Create and manage reseller tenants",
+        group_name: "Business",
+    },
+    Definition {
         name: PLANS_VIEW,
         label: "View hosting plans",
         group_name: "Business",
@@ -163,4 +176,18 @@ pub const CUSTOMER_PERMISSIONS: &[&str] = &[
     "backups.manage",
     BILLING_VIEW,
     BILLING_MANAGE,
+];
+
+/// Permissions granted to the reseller role: customer access plus tenant management.
+pub const RESELLER_PERMISSIONS: &[&str] = &[
+    "websites.view",
+    "websites.manage",
+    "domains.view",
+    "domains.manage",
+    DATABASES_MANAGE,
+    "backups.manage",
+    BILLING_VIEW,
+    BILLING_MANAGE,
+    RESELLER_VIEW,
+    RESELLER_MANAGE,
 ];

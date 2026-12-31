@@ -545,6 +545,7 @@ async fn completed_cron_run_jobs_update_cron_job_execution_fields(app: Applicati
     let node = Node::query().filter(Node::name.eq("node-cron")).first_or_fail().await?;
     let suffix = random_hex(8);
     let tenant = create!(Tenant {
+        parent_id: None,
         name: format!("Cron API Tenant {suffix}"),
         slug: format!("cron-api-tenant-{suffix}"),
         owner_id: None,

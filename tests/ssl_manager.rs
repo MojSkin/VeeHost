@@ -29,6 +29,7 @@ async fn node() -> laravel::Result<Node> {
 
 async fn site(user: &User, node_id: Option<u64>) -> laravel::Result<(Website, Domain)> {
     let tenant = create!(Tenant {
+        parent_id: None,
         name: "SSL Manager Tenant",
         slug: format!("ssl-manager-tenant-{}", user.id),
         owner_id: Some(user.id),

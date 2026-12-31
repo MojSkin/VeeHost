@@ -13,6 +13,7 @@ pub async fn personal_tenant(user: &User) -> laravel::Result<Tenant> {
         Some(tenant) => tenant,
         None => {
             create!(Tenant {
+        parent_id: None,
                 name: format!("{}'s workspace", user.name),
                 slug: &slug,
                 owner_id: Some(user.id),

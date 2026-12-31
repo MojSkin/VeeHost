@@ -11,6 +11,7 @@ async fn website_data_model_covers_all_guide_tables(app: Application) -> laravel
     let _ = &app;
 
     let tenant = create!(Tenant {
+        parent_id: None,
         name: "Acme Hosting",
         slug: "acme-hosting",
         owner_id: None,
@@ -157,6 +158,7 @@ async fn site_root_uses_the_standard_tenant_site_layout(app: Application) -> lar
     let _ = &app;
 
     let tenant = create!(Tenant {
+        parent_id: None,
         name: "Path Tenant",
         slug: "path-tenant",
         owner_id: None,

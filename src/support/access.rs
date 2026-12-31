@@ -47,5 +47,33 @@ pub async fn can_access_tenant(user: &User, tenant_id: u64) -> laravel::Result<b
         return Ok(true);
     }
 
-    Ok(tenant.users.iter().any(|member| member.id == user.id))
+    if tenant.users.iter().any(|member| member.id == user.id) {
+        return Ok(true);
+    }
+
+    // Resellers can access tenants below their own tenant in the hierarchy.
+    if has_permission(user, crate::support::permissions::RESELLER_VIEW).await? {
+        let mut parent_id = tenant.parent_id;
+        let mut depth = 0;
+        while let Some(id) = parent_id {
+            if depth >= 5 {
+                break;
+            }
+            depth += 1;
+            let Some(parent) = Tenant::query()
+                .with(Tenant::users)
+                .filter(Tenant::id.eq(id))
+                .first()
+                .await?
+            else {
+                break;
+            };
+            if parent.owner_id == Some(user.id) || parent.users.iter().any(|member| member.id == user.id) {
+                return Ok(true);
+            }
+            parent_id = parent.parent_id;
+        }
+    }
+
+    Ok(false)
 }

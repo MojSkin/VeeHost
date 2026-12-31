@@ -9,6 +9,7 @@ pub struct Tenant {
     pub name: String,
     pub slug: String,
     pub owner_id: Option<u64>,
+    pub parent_id: Option<u64>,
     pub status: String,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,

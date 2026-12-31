@@ -92,6 +92,9 @@ const groups = computed<NavGroup[]>(() => [
             ...(permissions.value.includes('billing.view')
                 ? [{ href: '/billing', label: t('Billing'), active: isActive('/billing'), icon: 'billing' }]
                 : []),
+            ...(permissions.value.includes('resellers.view')
+                ? [{ href: '/reseller', label: t('Reseller'), active: isActive('/reseller'), icon: 'users' }]
+                : []),
         ],
     },
     ...(permissions.value.includes('admin.access')

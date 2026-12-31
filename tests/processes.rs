@@ -50,6 +50,7 @@ async fn site_with_node_id(user: &User, id: u64) -> laravel::Result<Website> {
 async fn site_with_node_for(user: &User, node: Node, id: Option<u64>) -> laravel::Result<Website> {
     let suffix = id.unwrap_or_else(unique_id);
     let tenant = create!(Tenant {
+        parent_id: None,
         name: format!("Proc Tenant {}", suffix),
         slug: format!("proc-tenant-{}", suffix),
         owner_id: Some(user.id),

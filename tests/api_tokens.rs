@@ -29,6 +29,7 @@ async fn customer() -> laravel::Result<User> {
 async fn customers_create_scoped_tokens_and_use_the_public_api(app: Application) -> laravel::Result<()> {
     let user = customer().await?;
     let tenant = create!(Tenant {
+        parent_id: None,
         name: "API Tenant",
         slug: format!("api-tenant-{}", unique_id()),
         owner_id: Some(user.id),

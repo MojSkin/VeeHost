@@ -31,6 +31,7 @@ async fn customer() -> laravel::Result<User> {
 async fn site(user: &User, with_node: bool) -> laravel::Result<(Website, u64)> {
     let id = unique_id();
     let tenant = create!(Tenant {
+        parent_id: None,
         name: format!("Backup Tenant {id}"),
         slug: format!("backup-tenant-{id}"),
         owner_id: Some(user.id),

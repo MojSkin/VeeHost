@@ -4,7 +4,7 @@ use laravel::prelude::*;
 
 use crate::http::handlers::{
     admin, admin_billing, admin_dns, admin_roles, admin_tenants, admin_users, api_tokens, audit_logs, auth, backups, billing, cron, dashboard, databases, deployments, dns, domains, files, locale, monitoring, nodes, otp, passwords, processes, security,
-    quotas, ssl, translations, two_factor, website_logs, website_settings, websites, welcome,
+    quotas, reseller, ssl, translations, two_factor, website_logs, website_settings, websites, welcome,
 };
 
 pub fn routes(route: &mut Router) {
@@ -42,6 +42,11 @@ pub fn routes(route: &mut Router) {
         route.post("/billing/subscribe", billing::subscribe);
         route.post("/billing/cancel", billing::cancel);
         route.post("/logout", auth::logout);
+
+        route.get("/reseller", reseller::index);
+        route.post("/reseller/tenants", reseller::store_tenant);
+        route.post("/reseller/tenants/{tenant}/suspend", reseller::suspend_tenant);
+        route.post("/reseller/tenants/{tenant}/activate", reseller::activate_tenant);
 
         route.get("/websites", websites::index);
         route.post("/websites", websites::store);

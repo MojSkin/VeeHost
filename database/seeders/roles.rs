@@ -53,6 +53,17 @@ pub async fn roles() -> laravel::Result<()> {
     )
     .await?;
 
+    let reseller = Role::update_or_create(
+        Role::name.eq(catalog::RESELLER_ROLE),
+        create!(Role {
+            label: "Reseller",
+            description: Some("Manages customer tenants, websites, domains and billing.".to_owned()),
+            is_system: true,
+            ..
+        }),
+    )
+    .await?;
+
     let permissions = Permission::query().get().await?;
     let ids: HashMap<&str, u64> = permissions
         .iter()
@@ -71,6 +82,12 @@ pub async fn roles() -> laravel::Result<()> {
         .filter_map(|name| ids.get(*name).copied())
         .collect();
     customer.permissions().sync(&customer_ids).await?;
+
+    let reseller_ids: Vec<u64> = catalog::RESELLER_PERMISSIONS
+        .iter()
+        .filter_map(|name| ids.get(*name).copied())
+        .collect();
+    reseller.permissions().sync(&reseller_ids).await?;
 
     Ok(())
 }

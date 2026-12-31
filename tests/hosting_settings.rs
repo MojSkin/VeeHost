@@ -23,6 +23,7 @@ mod app_helper {
 
     pub async fn create_site(user: &User) -> laravel::Result<Website> {
         let tenant = create!(Tenant {
+        parent_id: None,
             name: "Settings Tenant",
             slug: format!("settings-tenant-{}", user.id),
             owner_id: Some(user.id),

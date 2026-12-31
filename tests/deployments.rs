@@ -28,6 +28,7 @@ async fn admin() -> laravel::Result<User> {
 async fn site(user: &User) -> laravel::Result<Website> {
     let id = unique_id();
     let tenant = create!(Tenant {
+        parent_id: None,
         name: format!("Deploy Tenant {}", user.id),
         slug: format!("deploy-tenant-{}", user.id),
         owner_id: Some(user.id),

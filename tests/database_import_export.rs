@@ -18,6 +18,7 @@ async fn customer() -> laravel::Result<User> {
 
 async fn site_with_node(user: &User) -> laravel::Result<(Website, Node)> {
     let tenant = create!(Tenant {
+        parent_id: None,
         name: format!("Import Export Tenant {}", user.id),
         slug: format!("import-export-tenant-{}", user.id),
         owner_id: Some(user.id),
