@@ -1,6 +1,7 @@
 pub mod admin;
 pub mod admin_billing;
 pub mod admin_dns;
+pub mod admin_email;
 pub mod admin_roles;
 pub mod admin_security;
 pub mod admin_users;

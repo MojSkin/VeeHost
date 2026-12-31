@@ -48,6 +48,7 @@ const isActive = (href: string) => pathname === href || pathname.startsWith(`${h
 const iconPaths: Record<string, string[]> = {
     dashboard: ['M4 4h6v6H4z', 'M14 4h6v6h-6z', 'M4 14h6v6H4z', 'M14 14h6v6h-6z'],
     notifications: ['M18 8a6 6 0 1 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9Z', 'M10 21h4'],
+    email: ['M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z', 'M3 7l9 6 9-6'],
     websites: [
         'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z',
         'M3.6 9h16.8',
@@ -194,6 +195,12 @@ const groups = computed<NavGroup[]>(() => [
                                     label: t('Security policy'),
                                     active: isActive('/admin/security'),
                                     icon: 'security',
+                                },
+                                {
+                                    href: '/admin/email',
+                                    label: t('Email'),
+                                    active: isActive('/admin/email'),
+                                    icon: 'email',
                                 },
                             ]
                           : []),

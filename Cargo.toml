@@ -21,7 +21,9 @@ ureq = "3"
 urlencoding = "2"
 zip = "2"
 base64 = "0.22"
+rustls = "0.23"
 sha2 = "0.10"
+webpki-roots = "1"
 tracing = "0.1"
 veehost-protocol = { path = "tools/veehost-protocol" }
 
