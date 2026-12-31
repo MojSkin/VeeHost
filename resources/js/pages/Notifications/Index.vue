@@ -9,6 +9,7 @@ import { useTranslator } from '../../lib/i18n';
 
 type NotificationRow = {
     id: number;
+    notification_type: string;
     title: string;
     body: string;
     level: string;
@@ -17,7 +18,18 @@ type NotificationRow = {
     created_at: string;
 };
 
-const props = defineProps<{ notifications: NotificationRow[]; unreadCount: number }>();
+type PreferenceRow = {
+    key: string;
+    label: string;
+    email_enabled: boolean;
+};
+
+const props = defineProps<{
+    notifications: NotificationRow[];
+    unreadCount: number;
+    emailPreferences: PreferenceRow[];
+    emailConfigured: boolean;
+}>();
 const t = useTranslator();
 
 function levelVariant(level: string): 'neutral' | 'accent' | 'success' | 'warning' | 'danger' {
@@ -43,6 +55,29 @@ function levelVariant(level: string): 'neutral' | 'accent' | 'success' | 'warnin
                 </Form>
             </div>
         </header>
+
+        <section class="mb-8 rounded-xl border border-zinc-200 bg-white p-5 shadow-xs">
+            <h2 class="text-base font-semibold">{{ t('Email notifications') }}</h2>
+            <p class="mt-1 text-sm text-zinc-600">
+                {{ t('Choose which notification types are also sent to your email address.') }}
+            </p>
+            <p v-if="!props.emailConfigured" class="mt-1 text-xs text-amber-700">
+                {{ t('SMTP email delivery is not configured by the administrator yet.') }}
+            </p>
+            <Form action="/notifications/preferences" method="post" class="mt-4 flex flex-wrap items-end gap-4" v-slot="{ processing }">
+                <label v-for="preference in props.emailPreferences" :key="preference.key" class="flex items-center gap-2 text-sm text-zinc-700">
+                    <input
+                        type="checkbox"
+                        :name="preference.key"
+                        value="1"
+                        :checked="preference.email_enabled"
+                        class="size-4 rounded border-zinc-300 text-indigo-600"
+                    />
+                    <span>{{ t(preference.label) }}</span>
+                </label>
+                <Button type="submit" variant="secondary" :disabled="processing">{{ t('Save preferences') }}</Button>
+            </Form>
+        </section>
 
         <EmptyState
             v-if="props.notifications.length === 0"
