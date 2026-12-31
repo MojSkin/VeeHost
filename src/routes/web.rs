@@ -143,6 +143,9 @@ pub fn routes(route: &mut Router) {
 
         route.get("/admin", admin::dashboard);
         route.get("/admin/users", admin_users::index);
+        route.post("/admin/users", admin_users::store);
+        route.post("/admin/users/{user}/update", admin_users::update);
+        route.post("/admin/users/{user}/delete", admin_users::destroy);
         route.get("/admin/tenants", admin_tenants::index);
         route.post("/admin/tenants/{tenant}/users", admin_tenants::add_member);
         route.post(
