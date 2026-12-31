@@ -646,3 +646,110 @@ async fn failed_sync_is_logged_and_marks_the_zone_failed(app: Application) -> la
 
     Ok(())
 }
+
+#[laravel::test]
+async fn admin_form_provider_is_used_by_http_zone_sync_with_stored_endpoint_and_key(
+    app: Application,
+) -> laravel::Result<()> {
+    let admin = admin().await?;
+    let owner = customer().await?;
+    let (website, domain) = site(&owner).await?;
+    let mock = MockPowerDns::start(serde_json::json!([]));
+    let provider_name = format!("HTTP Form PowerDNS {}", unique_id());
+
+    // Create the provider through the admin form, exactly as the panel does.
+    app.post("/admin/dns/providers")
+        .acting_as(&admin)
+        .form([
+            ("name", provider_name.as_str()),
+            ("driver", "powerdns"),
+            ("endpoint", mock.endpoint.as_str()),
+            ("api_key", "admin-form-secret"),
+        ])
+        .await
+        .assert_redirect_to("/admin/dns");
+
+    let provider = DnsProvider::query()
+        .filter(DnsProvider::name.eq(provider_name.as_str()))
+        .first_or_fail()
+        .await?;
+    assert_eq!(provider.endpoint.as_deref(), Some(mock.endpoint.as_str()));
+    let credential = DnsCredential::query()
+        .filter(DnsCredential::dns_provider_id.eq(provider.id) & DnsCredential::status.eq("active"))
+        .first_or_fail()
+        .await?;
+    assert_eq!(
+        laravel::crypt::decrypt_string(
+            credential
+                .secret_encrypted
+                .as_deref()
+                .expect("stored API key")
+        )?,
+        "admin-form-secret"
+    );
+
+    // Create the zone through the HTTP handler and bind it to the new provider.
+    app.post(format!("/websites/{}/dns/zones", website.id))
+        .acting_as(&owner)
+        .form([
+            ("domain_id", domain.id.to_string()),
+            ("provider_id", provider.id.to_string()),
+        ])
+        .await
+        .assert_redirect_to(&format!("/websites/{}/dns", website.id));
+    let zone = DnsZone::query()
+        .filter(DnsZone::domain_id.eq(domain.id))
+        .first_or_fail()
+        .await?;
+    assert_eq!(zone.dns_provider_id, Some(provider.id));
+
+    app.post(format!("/dns-zones/{}/records", zone.id))
+        .acting_as(&owner)
+        .form([
+            ("name", "www"),
+            ("record_type", "A"),
+            ("content", "203.0.113.55"),
+            ("ttl", "300"),
+        ])
+        .await
+        .assert_redirect_to(&format!("/websites/{}/dns", website.id));
+
+    // Sync through the HTTP handler; PowerDNS must receive endpoint and key from the form.
+    app.post(format!("/dns-zones/{}/sync", zone.id))
+        .acting_as(&owner)
+        .await
+        .assert_redirect_to(&format!("/websites/{}/dns", website.id));
+
+    let zone = DnsZone::query().filter(DnsZone::id.eq(zone.id)).first_or_fail().await?;
+    assert_eq!(zone.status, "active");
+    let logs = DnsSyncLog::query()
+        .filter(DnsSyncLog::dns_zone_id.eq(zone.id))
+        .get()
+        .await?;
+    assert_eq!(logs.len(), 1);
+    assert_eq!(logs[0].status, "completed");
+
+    let requests = mock.requests();
+    assert_eq!(requests.len(), 2, "expected GET then PATCH from the HTTP sync");
+    let expected_path = format!(
+        "/api/v1/servers/localhost/zones/{}",
+        urlencoding::encode(&format!("{}.", zone.name))
+    );
+    assert_eq!(requests[0].method, "GET");
+    assert_eq!(requests[0].path, expected_path);
+    assert_eq!(requests[0].api_key.as_deref(), Some("admin-form-secret"));
+    assert_eq!(requests[1].method, "PATCH");
+    assert_eq!(requests[1].path, expected_path);
+    assert_eq!(requests[1].api_key.as_deref(), Some("admin-form-secret"));
+
+    let payload: Value = serde_json::from_str(&requests[1].body).expect("patch payload");
+    let rrsets = payload["rrsets"].as_array().expect("rrsets");
+    let www = rrsets
+        .iter()
+        .find(|rrset| rrset["name"] == format!("www.{}.", zone.name) && rrset["type"] == "A")
+        .expect("www A rrset");
+    assert_eq!(www["changetype"], "REPLACE");
+    assert_eq!(www["records"][0]["content"], "203.0.113.55");
+
+    Ok(())
+}
