@@ -9,6 +9,7 @@ dependencies = [
  "base64 0.22.1",
  "laravel-rust",
  "mimalloc",
+ "rustls",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -18,6 +19,7 @@ dependencies = [
  "ureq",
  "urlencoding",
  "veehost-protocol",
+ "webpki-roots",
  "zip",
 ]
 

@@ -10,6 +10,7 @@ pub mod deployments;
 pub mod file_manager;
 pub mod hosting;
 pub mod locales;
+pub mod mail;
 pub mod monitoring;
 pub mod notifications;
 pub mod permissions;

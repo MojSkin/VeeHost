@@ -16,7 +16,7 @@ pub async fn send(
         _ => "info",
     };
 
-    create!(Notification {
+    let notification = create!(Notification {
         user_id,
         title,
         body,
@@ -24,7 +24,10 @@ pub async fn send(
         action_url,
         read_at: None::<Timestamp>,
     })
-    .await
+    .await?;
+
+    let _ = crate::support::mail::send_notification_copy(user_id, title, body).await;
+    Ok(notification)
 }
 
 /// Notify the owner and members of a tenant once per user.
