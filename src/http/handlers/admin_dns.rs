@@ -44,6 +44,7 @@ pub struct ProviderWarning {
     pub name: String,
     pub status: String,
     pub message: String,
+    pub edit_url: String,
 }
 
 #[derive(Serialize)]
@@ -112,6 +113,7 @@ pub async fn index(user: Authenticated<User>) -> laravel::Result<Page> {
             provider_id: provider.id,
             name: provider.name.clone(),
             status: provider.status.clone(),
+            edit_url: format!("/admin/dns?edit={}", provider.id),
             message: if provider.status == "pending" {
                 format!(
                     "DNS provider '{}' is pending and not ready to sync zones.",

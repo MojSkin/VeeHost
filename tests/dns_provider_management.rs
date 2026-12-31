@@ -279,12 +279,20 @@ async fn admin_dns_shows_warnings_for_pending_and_inactive_providers(app: Applic
     assert_eq!(warnings[0]["name"].as_str(), Some("Pending PowerDNS"));
     assert_eq!(warnings[0]["status"].as_str(), Some("pending"));
     assert_eq!(
+        warnings[0]["edit_url"].as_str(),
+        Some(format!("/admin/dns?edit={}", pending.id).as_str())
+    );
+    assert_eq!(
         warnings[0]["message"].as_str(),
         Some("DNS provider 'Pending PowerDNS' is pending and not ready to sync zones.")
     );
     assert_eq!(warnings[1]["provider_id"].as_u64(), Some(inactive.id));
     assert_eq!(warnings[1]["name"].as_str(), Some("Inactive PowerDNS"));
     assert_eq!(warnings[1]["status"].as_str(), Some("inactive"));
+    assert_eq!(
+        warnings[1]["edit_url"].as_str(),
+        Some(format!("/admin/dns?edit={}", inactive.id).as_str())
+    );
     assert_eq!(
         warnings[1]["message"].as_str(),
         Some("DNS provider 'Inactive PowerDNS' is inactive; zone sync may fail until it is active again.")
