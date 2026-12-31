@@ -28,6 +28,15 @@ pub async fn authorize(user: &User, permission: &str) -> laravel::Result<()> {
     }
 }
 
+/// True when the user owns or belongs to a tenant that is not active (for example suspended).
+pub async fn user_has_suspended_tenant(user: &User) -> laravel::Result<bool> {
+    let tenants = Tenant::query().with(Tenant::users).get().await?;
+    Ok(tenants.iter().any(|tenant| {
+        tenant.status != "active"
+            && (tenant.owner_id == Some(user.id) || tenant.users.iter().any(|member| member.id == user.id))
+    }))
+}
+
 /// True when the user administers the platform or belongs to the tenant.
 pub async fn can_access_tenant(user: &User, tenant_id: u64) -> laravel::Result<bool> {
     if has_permission(user, crate::support::permissions::ADMIN_ACCESS).await? {
@@ -42,6 +51,10 @@ pub async fn can_access_tenant(user: &User, tenant_id: u64) -> laravel::Result<b
     else {
         return Ok(false);
     };
+
+    if tenant.status != "active" {
+        return Ok(false);
+    }
 
     if tenant.owner_id == Some(user.id) {
         return Ok(true);

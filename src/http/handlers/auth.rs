@@ -5,10 +5,11 @@ use laravel::inertia::{self, Page, props};
 use laravel::model::create;
 use laravel::prelude::*;
 use laravel::rate_limit::Limit;
+use laravel::validation::invalid;
 
 use crate::http::handlers::dashboard;
 use crate::models::User;
-use crate::support::{audit, settings};
+use crate::support::{access, audit, permissions, settings};
 
 #[laravel::auth::page(login)]
 pub async fn show_login() -> Page {
@@ -33,6 +34,13 @@ pub async fn login(auth: Auth<User>, Valid(form): Valid<Login>) -> laravel::Resu
         .remember(form.remember)
         .throttle(Limit::per_minute(5))
         .await?;
+
+    if !access::has_permission(&user, permissions::ADMIN_ACCESS).await?
+        && access::user_has_suspended_tenant(&user).await?
+    {
+        auth.logout().await?;
+        invalid!(email => "This account is suspended.");
+    }
 
     audit::record(Some(&user), "auth.login", "Signed in with password").await?;
 
