@@ -30,4 +30,5 @@ export type SharedProps = {
         permissions: string[];
     };
     status?: string | null;
+    unreadNotifications?: number;
 };

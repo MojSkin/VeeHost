@@ -5,6 +5,7 @@ use laravel::time::{Timestamp, ToSpan};
 use crate::models::{
     CronJob, Database, Invoice, Payment, Plan, PlanLimit, Process, Subscription, Tenant, UsageRecord, Website,
 };
+use crate::support::notifications;
 
 pub const RESOURCES: &[&str] = &["max_websites", "max_databases", "max_processes", "max_cron_jobs"];
 pub const RESOURCE_MAX_WEBSITES: &str = "max_websites";
@@ -178,6 +179,8 @@ pub async fn cancel_subscription(tenant_id: u64) -> laravel::Result<usize> {
 /// Mark an invoice paid and record the matching completed payment.
 pub async fn mark_invoice_paid(invoice: &mut Invoice, method: &str, reference: Option<&str>) -> laravel::Result<Payment> {
     let now: Timestamp = laravel::now().into();
+    let tenant_id = invoice.tenant_id;
+    let invoice_number = invoice.number.clone();
     let payment = create!(Payment {
         invoice_id: invoice.id,
         amount_cents: invoice.amount_cents,
@@ -192,6 +195,15 @@ pub async fn mark_invoice_paid(invoice: &mut Invoice, method: &str, reference: O
         status: "paid",
         paid_at: Some(now),
     })
+    .await?;
+
+    notifications::notify_tenant(
+        tenant_id,
+        "Invoice paid",
+        &format!("Invoice {invoice_number} was paid successfully."),
+        "success",
+        Some("/billing"),
+    )
     .await?;
 
     Ok(payment)

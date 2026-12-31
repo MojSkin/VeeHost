@@ -3,7 +3,7 @@ use laravel::time::{Timestamp, ToSpan};
 use veehost_protocol::HeartbeatMetrics;
 
 use crate::models::{Domain, MonitoringAlert, MonitoringMetric, NodeMetric, SslCertificate, Website};
-use crate::support::hosting;
+use crate::support::{hosting, notifications};
 
 pub const CPU_WARNING_PERCENT: i32 = 85;
 pub const CPU_CRITICAL_PERCENT: i32 = 95;
@@ -368,6 +368,27 @@ async fn apply_alert(
                     resolved_at: None::<Timestamp>,
                 })
                 .await?;
+
+                let title = format!("Monitoring alert: {metric}");
+                if let Some(website_id) = website_id {
+                    if let Some(website) = Website::query()
+                        .filter(Website::id.eq(website_id))
+                        .first()
+                        .await?
+                    {
+                        notifications::notify_tenant(
+                            website.tenant_id,
+                            &title,
+                            &message,
+                            severity,
+                            Some(&format!("/websites/{website_id}")),
+                        )
+                        .await?;
+                    }
+                } else if node_id.is_some() {
+                    notifications::notify_admins(&title, &message, severity, Some("/admin/monitoring"))
+                        .await?;
+                }
             }
         }
         None => {
