@@ -18,6 +18,13 @@ type ProviderRow = {
     zones_count: number;
 };
 
+type ProviderWarning = {
+    provider_id: number;
+    name: string;
+    status: string;
+    message: string;
+};
+
 type ZoneRow = {
     id: number;
     name: string;
@@ -36,6 +43,7 @@ type SyncLogRow = {
 
 const props = defineProps<{
     providers: ProviderRow[];
+    warnings: ProviderWarning[];
     zones: ZoneRow[];
     syncLogs: SyncLogRow[];
     drivers: string[];
@@ -52,8 +60,7 @@ function toggleEdit(id: number) {
 
 function statusVariant(status: string): 'neutral' | 'accent' | 'success' | 'warning' {
     if (status === 'active' || status === 'completed') return 'success';
-    if (status === 'pending') return 'warning';
-    if (status === 'failed') return 'warning';
+    if (status === 'pending' || status === 'failed' || status === 'inactive') return 'warning';
     return 'neutral';
 }
 </script>
@@ -94,6 +101,19 @@ function statusVariant(status: string): 'neutral' | 'accent' | 'success' | 'warn
                     <Button type="submit" :disabled="processing">{{ t('Add provider') }}</Button>
                 </div>
             </Form>
+        </section>
+
+        <section
+            v-if="props.warnings.length > 0"
+            role="alert"
+            class="mb-8 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 shadow-xs"
+        >
+            <h2 class="mb-2 text-sm font-semibold">{{ t('DNS provider warnings') }}</h2>
+            <ul class="list-inside list-disc space-y-1">
+                <li v-for="warning in props.warnings" :key="warning.provider_id">
+                    {{ warning.message }}
+                </li>
+            </ul>
         </section>
 
         <EmptyState
