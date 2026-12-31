@@ -18,6 +18,8 @@ pub const PLANS_VIEW: &str = "plans.view";
 pub const PLANS_MANAGE: &str = "plans.manage";
 pub const BILLING_VIEW: &str = "billing.view";
 pub const BILLING_MANAGE: &str = "billing.manage";
+pub const DNS_VIEW: &str = "dns.view";
+pub const DNS_MANAGE: &str = "dns.manage";
 
 pub const ADMIN_ROLE: &str = "admin";
 pub const SUPER_ADMIN_ROLE: &str = "super_admin";
@@ -94,6 +96,16 @@ pub const CATALOG: &[Definition] = &[
         name: BACKUPS_MANAGE,
         label: "Manage backups and restores",
         group_name: "Operations",
+    },
+    Definition {
+        name: DNS_VIEW,
+        label: "View DNS providers, zones and records",
+        group_name: "Infrastructure",
+    },
+    Definition {
+        name: DNS_MANAGE,
+        label: "Manage DNS providers, zones and records",
+        group_name: "Infrastructure",
     },
     Definition {
         name: PLANS_VIEW,

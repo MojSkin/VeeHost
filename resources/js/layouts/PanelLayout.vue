@@ -75,6 +75,7 @@ const iconPaths: Record<string, string[]> = {
     translations: ['M4 5h10', 'M9 3v2c0 4-2.5 7-6 8', 'M5 10c1.7 2.5 4.3 4.2 7 5', 'M13 21l4-9 4 9', 'M14.5 18h5'],
     security: ['M12 3l8 3v6c0 5-3.2 8.2-8 9-4.8-.8-8-4-8-9V6l8-3Z', 'M12 11v4', 'M12 8h.01'],
     billing: ['M3 6h18v12H3z', 'M3 10h18', 'M7 15h3'],
+    dns: ['M4 6h16', 'M4 12h16', 'M4 18h16', 'M7 4v4', 'M17 10v4', 'M7 16v4'],
 };
 
 const groups = computed<NavGroup[]>(() => [
@@ -146,6 +147,16 @@ const groups = computed<NavGroup[]>(() => [
                                     label: t('Billing'),
                                     active: isActive('/admin/billing'),
                                     icon: 'billing',
+                                },
+                            ]
+                          : []),
+                      ...(permissions.value.includes('dns.view')
+                          ? [
+                                {
+                                    href: '/admin/dns',
+                                    label: t('DNS'),
+                                    active: isActive('/admin/dns'),
+                                    icon: 'dns',
                                 },
                             ]
                           : []),
