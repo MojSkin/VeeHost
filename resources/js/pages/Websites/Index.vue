@@ -273,6 +273,9 @@ function documentRootLabel(root: string): string {
                         <Link :href="`/websites/${website.id}/releases`" class="inline-flex h-9 items-center justify-center rounded-lg bg-white px-3 text-sm font-medium text-zinc-900 shadow-xs ring-1 ring-zinc-300 ring-inset transition-colors hover:bg-zinc-50">
                             {{ t('Releases') }}
                         </Link>
+                        <Link :href="`/websites/${website.id}/dns`" class="inline-flex h-9 items-center justify-center rounded-lg bg-white px-3 text-sm font-medium text-zinc-900 shadow-xs ring-1 ring-zinc-300 ring-inset transition-colors hover:bg-zinc-50">
+                            {{ t('DNS') }}
+                        </Link>
                         <template v-if="canManage">
                             <Form :action="`/websites/${website.id}/sync`" method="post" v-slot="{ processing }">
                                 <Button type="submit" variant="secondary" :disabled="processing">{{

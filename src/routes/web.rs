@@ -3,7 +3,7 @@ use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    admin, admin_billing, admin_roles, admin_tenants, admin_users, api_tokens, audit_logs, auth, backups, billing, cron, dashboard, databases, deployments, domains, files, locale, monitoring, nodes, otp, passwords, processes, security,
+    admin, admin_billing, admin_dns, admin_roles, admin_tenants, admin_users, api_tokens, audit_logs, auth, backups, billing, cron, dashboard, databases, deployments, dns, domains, files, locale, monitoring, nodes, otp, passwords, processes, security,
     quotas, ssl, translations, two_factor, website_logs, website_settings, websites, welcome,
 };
 
@@ -70,6 +70,12 @@ pub fn routes(route: &mut Router) {
         route.post("/websites/{website}/releases/{release}/rollback", deployments::rollback);
         route.post("/websites/{website}/domains", domains::store);
         route.post("/domains/{domain}/delete", domains::destroy);
+        route.get("/websites/{website}/dns", dns::index);
+        route.post("/websites/{website}/dns/zones", dns::store_zone);
+        route.post("/dns-zones/{zone}/records", dns::store_record);
+        route.post("/dns-zones/{zone}/sync", dns::sync_zone);
+        route.post("/dns-zones/{zone}/delete", dns::destroy_zone);
+        route.post("/dns-records/{record}/delete", dns::destroy_record);
         route.post("/domains/{domain}/ssl/issue", ssl::issue);
         route.post("/domains/{domain}/ssl/enable", ssl::enable);
         route.post("/domains/{domain}/ssl/renew", ssl::renew_domain);
@@ -139,6 +145,9 @@ pub fn routes(route: &mut Router) {
         route.post("/admin/roles/{role}/update", admin_roles::update);
         route.post("/admin/roles/{role}/delete", admin_roles::destroy);
         route.get("/admin/billing", admin_billing::index);
+        route.get("/admin/dns", admin_dns::index);
+        route.post("/admin/dns/providers", admin_dns::store_provider);
+        route.post("/admin/dns/providers/{provider}/delete", admin_dns::destroy_provider);
         route.post("/admin/plans", admin_billing::store);
         route.post("/admin/plans/{plan}/update", admin_billing::update);
         route.post("/admin/plans/{plan}/delete", admin_billing::destroy);

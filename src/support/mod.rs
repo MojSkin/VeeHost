@@ -5,6 +5,7 @@ pub mod backups;
 pub mod billing;
 pub mod cron;
 pub mod databases;
+pub mod dns;
 pub mod deployments;
 pub mod file_manager;
 pub mod hosting;

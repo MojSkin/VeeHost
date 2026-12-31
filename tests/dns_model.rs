@@ -47,6 +47,7 @@ async fn dns_model_covers_providers_zones_records_and_assignments(app: Applicati
     let provider = create!(DnsProvider {
         name: "Internal DNS",
         driver: "powerdns",
+        endpoint: Some("http://127.0.0.1:8081".to_owned()),
         status: "active",
     })
     .await?;

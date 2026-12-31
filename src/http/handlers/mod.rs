@@ -1,5 +1,6 @@
 pub mod admin;
 pub mod admin_billing;
+pub mod admin_dns;
 pub mod admin_roles;
 pub mod admin_users;
 pub mod admin_tenants;
@@ -13,6 +14,7 @@ pub mod cron;
 pub mod dashboard;
 pub mod databases;
 pub mod deployments;
+pub mod dns;
 pub mod domains;
 pub mod files;
 pub mod locale;
