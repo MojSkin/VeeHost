@@ -168,7 +168,12 @@ function statusVariant(status: string): 'neutral' | 'accent' | 'success' | 'warn
                             <textarea :value="template.body" name="body" rows="4" class="block w-full rounded-lg border border-zinc-300 px-3 py-2 font-mono text-xs"></textarea>
                             <p v-if="errors.body" class="text-xs text-red-600">{{ errors.body }}</p>
                         </div>
-                        <Button type="submit" variant="secondary" :disabled="processing">{{ t('Save template') }}</Button>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <Button type="submit" variant="secondary" :disabled="processing">{{ t('Save template') }}</Button>
+                            <Form v-if="template.is_custom" :action="`/admin/email/templates/${template.key}/reset`" method="post" v-slot="{ processing: resetting }">
+                                <Button type="submit" variant="ghost" :disabled="resetting">{{ t('Reset to default') }}</Button>
+                            </Form>
+                        </div>
                     </Form>
                 </article>
             </div>

@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use app::models::{EmailLog, Notification, Role, Tenant, User};
+use app::models::{EmailLog, EmailTemplate, Notification, Role, Tenant, User};
 use app::support::notifications;
 use app::support::permissions as catalog;
 use base64::Engine;
@@ -452,6 +452,107 @@ async fn admins_edit_notification_templates_and_emails_use_them(app: Application
             && message.contains(&format!("Hello {},", owner.name))
             && message.contains("Type=monitoring")
     }));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn admins_reset_notification_email_templates_to_default(app: Application) -> laravel::Result<()> {
+    let admin = admin().await?;
+    let owner = customer().await?;
+    let mock = MockSmtp::start();
+
+    app.post("/admin/email")
+        .acting_as(&admin)
+        .form([
+            ("from_address", "panel@example.com"),
+            ("host", "127.0.0.1"),
+            ("port", mock.port.to_string().as_str()),
+            ("encryption", "none"),
+        ])
+        .await
+        .assert_redirect_to("/admin/email");
+
+    app.post("/admin/email/templates/monitoring")
+        .acting_as(&admin)
+        .form([
+            ("subject", "Custom: {{title}}"),
+            ("body", "Custom body for {{user_name}}: {{body}}"),
+        ])
+        .await
+        .assert_redirect_to("/admin/email");
+
+    let stored = EmailTemplate::query()
+        .filter(EmailTemplate::notification_type.eq("monitoring"))
+        .first_or_fail()
+        .await?;
+
+    // Customers cannot reset templates, and unknown types return 404.
+    app.post("/admin/email/templates/monitoring/reset")
+        .acting_as(&owner)
+        .await
+        .assert_forbidden();
+    app.post("/admin/email/templates/unknown/reset")
+        .acting_as(&admin)
+        .await
+        .assert_not_found();
+    assert!(
+        EmailTemplate::query()
+            .filter(EmailTemplate::id.eq(stored.id))
+            .first()
+            .await?
+            .is_some()
+    );
+
+    // Resetting removes the custom row and restores the default template.
+    app.post("/admin/email/templates/monitoring/reset")
+        .acting_as(&admin)
+        .await
+        .assert_redirect_to("/admin/email");
+    assert!(
+        EmailTemplate::query()
+            .filter(EmailTemplate::id.eq(stored.id))
+            .first()
+            .await?
+            .is_none()
+    );
+
+    let page = app.get("/admin/email").acting_as(&admin).await.assert_ok().assert_inertia();
+    assert_eq!(page.prop("templates.1.is_custom").and_then(|value| value.as_bool()), Some(false));
+    assert_eq!(page.prop("templates.1.subject").and_then(|value| value.as_str()), Some("{{title}}"));
+    assert_eq!(page.prop("templates.1.body").and_then(|value| value.as_str()), Some("{{body}}"));
+
+    // Resetting an already-default template is harmless.
+    app.post("/admin/email/templates/monitoring/reset")
+        .acting_as(&admin)
+        .await
+        .assert_redirect_to("/admin/email");
+
+    let tenant = create!(Tenant {
+        parent_id: None,
+        name: "Reset Template Tenant",
+        slug: format!("reset-template-tenant-{}", owner.id),
+        owner_id: Some(owner.id),
+        status: "active",
+    })
+    .await?;
+
+    notifications::notify_tenant_typed(
+        tenant.id,
+        notifications::TYPE_MONITORING,
+        "Monitoring alert: disk_percent",
+        "Disk is 96%.",
+        "warning",
+        Some("/websites"),
+    )
+    .await?;
+
+    let email = EmailLog::query()
+        .filter(EmailLog::to_email.eq(owner.email.as_str()) & EmailLog::subject.eq("Monitoring alert: disk_percent"))
+        .first_or_fail()
+        .await?;
+    assert_eq!(email.status, "sent");
+    assert_eq!(email.body, "Disk is 96%.");
 
     Ok(())
 }

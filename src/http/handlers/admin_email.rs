@@ -3,7 +3,7 @@ use laravel::prelude::*;
 use laravel::validation::invalid;
 use serde::Serialize;
 
-use crate::models::{AdminPolicy, EmailLog, User};
+use crate::models::{AdminPolicy, EmailLog, EmailTemplate, User};
 use crate::support::{access, audit, mail, notifications as notification_types, permissions, settings};
 
 #[laravel::input]
@@ -258,6 +258,35 @@ pub async fn update_template(
     .await?;
 
     Ok(Redirect::to("/admin/email").with("status", "Email template was saved."))
+}
+
+pub async fn reset_template(
+    user: Authenticated<User>,
+    Params(template_type): Params<String>,
+) -> laravel::Result<Redirect> {
+    require_admin(&user).await?;
+
+    let template_type = template_type.trim().to_ascii_lowercase();
+    if !notification_types::valid_type(&template_type) {
+        return Err(laravel::abort(404));
+    }
+
+    let template = EmailTemplate::query()
+        .filter(EmailTemplate::notification_type.eq(template_type.as_str()))
+        .first()
+        .await?;
+    if let Some(template) = template {
+        template.delete().await?;
+    }
+
+    audit::record(
+        Some(&user),
+        "mail.template_reset",
+        &format!("Reset email template for '{template_type}' notifications to default"),
+    )
+    .await?;
+
+    Ok(Redirect::to("/admin/email").with("status", "Email template was reset to default."))
 }
 
 pub async fn send_test(user: Authenticated<User>, Valid(form): Valid<TestEmail>) -> laravel::Result<Redirect> {
