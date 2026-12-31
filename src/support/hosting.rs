@@ -276,9 +276,35 @@ pub async fn sync_web_server(website: &mut Website) -> laravel::Result<()> {
             .await?;
         }
 
-        update!(website { status: "provisioning" }).await?;
-    } else {
+        if website.status != "suspended" {
+            update!(website { status: "provisioning" }).await?;
+        }
+    } else if website.status != "suspended" {
         update!(website { status: "pending" }).await?;
+    }
+
+    Ok(())
+}
+
+/// Apply a tenant status change to all of its websites and queue the new configs.
+pub async fn sync_tenant_suspension(tenant_id: u64, suspended: bool) -> laravel::Result<()> {
+    let websites = Website::query()
+        .filter(Website::tenant_id.eq(tenant_id))
+        .order_by(Website::id.asc())
+        .get()
+        .await?;
+
+    for mut website in websites {
+        if suspended {
+            if website.status == "suspended" {
+                continue;
+            }
+            update!(website { status: "suspended" }).await?;
+            sync_web_server(&mut website).await?;
+        } else if website.status == "suspended" {
+            update!(website { status: "active" }).await?;
+            sync_web_server(&mut website).await?;
+        }
     }
 
     Ok(())

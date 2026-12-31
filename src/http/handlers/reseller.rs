@@ -195,6 +195,7 @@ async fn change_status(user: &User, tenant_id: u64, status: &str) -> laravel::Re
 
     let name = tenant.name.clone();
     update!(tenant { status }).await?;
+    hosting::sync_tenant_suspension(tenant.id, status == "suspended").await?;
 
     audit::record(
         Some(user),

@@ -190,7 +190,35 @@ fn render_server(website: &Website, names: &str, listen: &str, root: &str) -> St
     }
 }
 
+/// Render a minimal Nginx config for a suspended website. Every request gets 503.
+pub fn render_suspended_nginx(website: &Website, domains: &[Domain]) -> String {
+    let headers = "# Managed by VeeHost. Website suspended. Do not edit by hand.\n";
+    let names = server_names(website, domains);
+    let block = |listen: &str, server_name: &str| {
+        format!(
+            "server {{\n{listen}    server_name {server_name};\n    return 503;\n}}\n"
+        )
+    };
+    let mut config = format!("{headers}{}", block("    listen 80;\n", &names));
+
+    for domain in domains
+        .iter()
+        .filter(|domain| domain.status == "active" && domain.ssl_enabled && valid_domain(&domain.name))
+    {
+        let (certificate, key) = certificate_paths(&domain.name);
+        let listen =
+            format!("    listen 443 ssl;\n    ssl_certificate {certificate};\n    ssl_certificate_key {key};\n");
+        config.push('\n');
+        config.push_str(&block(&listen, &domain.name));
+    }
+
+    config
+}
+
 fn render_nginx_with_root(website: &Website, domains: &[Domain], root: &str) -> String {
+    if website.status == "suspended" {
+        return render_suspended_nginx(website, domains);
+    }
     let headers = "# Managed by VeeHost. Do not edit by hand.\n";
     let names = server_names(website, domains);
     let mut config = format!("{headers}{}", render_server(website, &names, "    listen 80;\n", root));
@@ -221,6 +249,9 @@ pub fn render_nginx_for_release(website: &Website, domains: &[Domain], release_p
 }
 
 fn render_php_fpm_with_root(website: &Website, root: &str) -> Option<String> {
+    if website.status == "suspended" {
+        return None;
+    }
     if !matches!(website.website_type.as_str(), "php" | "laravel" | "wordpress") {
         return None;
     }
