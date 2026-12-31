@@ -8,8 +8,8 @@ use laravel::time::Timestamp;
 use rustls::pki_types::ServerName;
 use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
 
-use crate::models::{EmailLog, User};
-use crate::support::settings;
+use crate::models::{EmailLog, EmailTemplate, User};
+use crate::support::{notifications, settings};
 
 pub const KEY_FROM_ADDRESS: &str = "mail.from_address";
 pub const KEY_FROM_NAME: &str = "mail.from_name";
@@ -357,13 +357,118 @@ pub async fn retry(log: &mut EmailLog) -> laravel::Result<Result<(), String>> {
     Ok(attempt(log, &config).await)
 }
 
+pub const DEFAULT_TEMPLATE_SUBJECT: &str = "{{title}}";
+pub const DEFAULT_TEMPLATE_BODY: &str = "{{body}}";
+pub const TEMPLATE_PLACEHOLDERS: &[&str] = &[
+    "{{title}}",
+    "{{body}}",
+    "{{level}}",
+    "{{notification_type}}",
+    "{{user_name}}",
+];
+
+/// Return the effective template for a notification type and whether it is customized.
+pub async fn template_content_for(notification_type: &str) -> laravel::Result<(String, String, bool)> {
+    let template = EmailTemplate::query()
+        .filter(EmailTemplate::notification_type.eq(notification_type))
+        .first()
+        .await?;
+    Ok(match template {
+        Some(template) => (template.subject, template.body, true),
+        None => (
+            DEFAULT_TEMPLATE_SUBJECT.to_owned(),
+            DEFAULT_TEMPLATE_BODY.to_owned(),
+            false,
+        ),
+    })
+}
+
+pub async fn save_template(
+    notification_type: &str,
+    subject: &str,
+    body: &str,
+) -> laravel::Result<()> {
+    match EmailTemplate::query()
+        .filter(EmailTemplate::notification_type.eq(notification_type))
+        .first()
+        .await?
+    {
+        Some(mut template) => {
+            update!(template {
+                subject,
+                body,
+            })
+            .await?;
+        }
+        None => {
+            create!(EmailTemplate {
+                notification_type,
+                subject,
+                body,
+            })
+            .await?;
+        }
+    }
+    Ok(())
+}
+
+/// Replace `{{key}}` placeholders with values. Unknown placeholders stay unchanged.
+pub fn render_placeholders(template: &str, vars: &[(&str, &str)]) -> String {
+    let mut output = String::new();
+    let mut rest = template;
+    while let Some(start) = rest.find("{{") {
+        output.push_str(&rest[..start]);
+        let after = &rest[start + 2..];
+        if let Some(end) = after.find("}}") {
+            let key = after[..end].trim();
+            if let Some((_, value)) = vars.iter().find(|(name, _)| *name == key) {
+                output.push_str(value);
+            } else {
+                output.push_str(&rest[start..start + 2 + end + 2]);
+            }
+            rest = &after[end + 2..];
+        } else {
+            output.push_str(&rest[start..]);
+            rest = "";
+            break;
+        }
+    }
+    output.push_str(rest);
+    output
+}
+
 /// Send the notification email as a best-effort copy when mail is configured.
-pub async fn send_notification_copy(user_id: u64, title: &str, body: &str) -> laravel::Result<()> {
+pub async fn send_notification_copy(
+    user_id: u64,
+    notification_type: &str,
+    title: &str,
+    body: &str,
+    level: &str,
+) -> laravel::Result<()> {
     if !is_configured().await? {
         return Ok(());
     }
-    if let Some(user) = User::query().filter(User::id.eq(user_id)).first().await? {
-        let _ = send_email(&user.email, Some(&user.name), title, body).await?;
-    }
+    let Some(user) = User::query().filter(User::id.eq(user_id)).first().await? else {
+        return Ok(());
+    };
+    let (subject_template, body_template, _) = template_content_for(notification_type).await?;
+    let vars = [
+        ("title", title),
+        ("body", body),
+        ("level", level),
+        ("notification_type", notification_type),
+        ("user_name", user.name.as_str()),
+    ];
+    let subject = render_placeholders(&subject_template, &vars);
+    let rendered_body = render_placeholders(&body_template, &vars);
+    let subject = subject.trim();
+    let subject = if subject.is_empty() {
+        title.to_owned()
+    } else if subject.chars().count() > 255 {
+        subject.chars().take(255).collect()
+    } else {
+        subject.to_owned()
+    };
+    let _ = send_email(&user.email, Some(&user.name), &subject, &rendered_body).await?;
     Ok(())
 }

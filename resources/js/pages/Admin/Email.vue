@@ -18,6 +18,16 @@ type MailSettingsRow = {
     configured: boolean;
 };
 
+type EmailTemplateRow = {
+    key: string;
+    label: string;
+    subject: string;
+    body: string;
+    is_custom: boolean;
+    default_subject: string;
+    default_body: string;
+};
+
 type EmailLogRow = {
     id: number;
     to_email: string;
@@ -31,11 +41,13 @@ type EmailLogRow = {
 
 const props = defineProps<{
     mail: MailSettingsRow;
+    templates: EmailTemplateRow[];
     emailLogs: EmailLogRow[];
     canManage: boolean;
 }>();
 
 const t = useTranslator();
+const placeholders = ['{{title}}', '{{body}}', '{{level}}', '{{notification_type}}', '{{user_name}}'];
 
 function statusVariant(status: string): 'neutral' | 'accent' | 'success' | 'warning' | 'danger' {
     if (status === 'sent') return 'success';
@@ -130,6 +142,37 @@ function statusVariant(status: string): 'neutral' | 'accent' | 'success' | 'warn
                 </Form>
             </section>
         </div>
+
+        <section class="mb-8">
+            <h2 class="text-base font-semibold">{{ t('Notification email templates') }}</h2>
+            <p class="mt-1 text-sm text-zinc-600">
+                {{ t('Edit the subject and body used for each notification type. Placeholders:') }}
+                <code v-for="placeholder in placeholders" :key="placeholder" class="me-1 font-mono text-xs">{{ placeholder }}</code>
+            </p>
+            <div v-if="props.canManage" class="mt-4 grid gap-5 lg:grid-cols-3">
+                <article v-for="template in props.templates" :key="template.key" class="rounded-xl border border-zinc-200 bg-white p-5 shadow-xs">
+                    <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+                        <h3 class="text-sm font-semibold text-zinc-900">{{ t(template.label) }}</h3>
+                        <Badge :variant="template.is_custom ? 'accent' : 'neutral'">
+                            {{ template.is_custom ? t('Custom') : t('Default') }}
+                        </Badge>
+                    </div>
+                    <Form :action="`/admin/email/templates/${template.key}`" method="post" class="space-y-3" v-slot="{ errors, processing }">
+                        <div class="space-y-1">
+                            <label class="block text-xs font-medium text-zinc-600">{{ t('Subject') }}</label>
+                            <input :value="template.subject" name="subject" class="block w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm" />
+                            <p v-if="errors.subject" class="text-xs text-red-600">{{ errors.subject }}</p>
+                        </div>
+                        <div class="space-y-1">
+                            <label class="block text-xs font-medium text-zinc-600">{{ t('Body') }}</label>
+                            <textarea :value="template.body" name="body" rows="4" class="block w-full rounded-lg border border-zinc-300 px-3 py-2 font-mono text-xs"></textarea>
+                            <p v-if="errors.body" class="text-xs text-red-600">{{ errors.body }}</p>
+                        </div>
+                        <Button type="submit" variant="secondary" :disabled="processing">{{ t('Save template') }}</Button>
+                    </Form>
+                </article>
+            </div>
+        </section>
 
         <h2 class="mb-3 text-base font-semibold">{{ t('Recent emails') }}</h2>
         <EmptyState

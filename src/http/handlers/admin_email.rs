@@ -4,7 +4,7 @@ use laravel::validation::invalid;
 use serde::Serialize;
 
 use crate::models::{AdminPolicy, EmailLog, User};
-use crate::support::{access, audit, mail, permissions, settings};
+use crate::support::{access, audit, mail, notifications as notification_types, permissions, settings};
 
 #[laravel::input]
 #[validate(authenticated)]
@@ -31,6 +31,15 @@ pub struct TestEmail {
     to_email: String,
 }
 
+#[laravel::input]
+#[validate(authenticated)]
+pub struct SaveTemplate {
+    #[validate(required, max_length(255))]
+    subject: String,
+    #[validate(required)]
+    body: String,
+}
+
 #[derive(Serialize)]
 pub struct MailSettingsRow {
     pub from_address: String,
@@ -41,6 +50,17 @@ pub struct MailSettingsRow {
     pub encryption: String,
     pub has_password: bool,
     pub configured: bool,
+}
+
+#[derive(Serialize)]
+pub struct EmailTemplateRow {
+    pub key: String,
+    pub label: String,
+    pub subject: String,
+    pub body: String,
+    pub is_custom: bool,
+    pub default_subject: String,
+    pub default_body: String,
 }
 
 #[derive(Serialize)]
@@ -106,6 +126,20 @@ pub async fn index(user: Authenticated<User>) -> laravel::Result<Page> {
         .map(row_from_log)
         .collect::<Vec<_>>();
 
+    let mut templates = Vec::new();
+    for (key, label) in notification_types::TYPES {
+        let (subject, body, is_custom) = mail::template_content_for(key).await?;
+        templates.push(EmailTemplateRow {
+            key: (*key).to_owned(),
+            label: (*label).to_owned(),
+            subject,
+            body,
+            is_custom,
+            default_subject: mail::DEFAULT_TEMPLATE_SUBJECT.to_owned(),
+            default_body: mail::DEFAULT_TEMPLATE_BODY.to_owned(),
+        });
+    }
+
     Ok(inertia::render(
         "Admin/Email",
         props! {
@@ -119,6 +153,7 @@ pub async fn index(user: Authenticated<User>) -> laravel::Result<Page> {
                 has_password,
                 configured,
             },
+            templates => templates,
             emailLogs => logs,
             canManage => access::has_permission(&user, permissions::SETTINGS_MANAGE).await?,
         },
@@ -185,6 +220,44 @@ pub async fn update(user: Authenticated<User>, Valid(form): Valid<SaveMail>) -> 
     .await?;
 
     Ok(Redirect::to("/admin/email").with("status", "Email settings were saved."))
+}
+
+pub async fn update_template(
+    user: Authenticated<User>,
+    Params(template_type): Params<String>,
+    Valid(form): Valid<SaveTemplate>,
+) -> laravel::Result<Redirect> {
+    require_admin(&user).await?;
+
+    let template_type = template_type.trim().to_ascii_lowercase();
+    if !notification_types::valid_type(&template_type) {
+        return Err(laravel::abort(404));
+    }
+    let subject = form.subject.trim().to_owned();
+    if subject.is_empty() {
+        invalid!(subject => "The email subject is required.");
+    }
+    if subject.chars().count() > 255 || subject.contains(['\r', '\n']) {
+        invalid!(subject => "The email subject must be one line with at most 255 characters.");
+    }
+    let body = form.body.trim().to_owned();
+    if body.is_empty() {
+        invalid!(body => "The email body is required.");
+    }
+    if body.chars().count() > 20_000 {
+        invalid!(body => "The email body must be at most 20000 characters.");
+    }
+
+    mail::save_template(&template_type, &subject, &body).await?;
+
+    audit::record(
+        Some(&user),
+        "mail.template_updated",
+        &format!("Updated email template for '{template_type}' notifications"),
+    )
+    .await?;
+
+    Ok(Redirect::to("/admin/email").with("status", "Email template was saved."))
 }
 
 pub async fn send_test(user: Authenticated<User>, Valid(form): Valid<TestEmail>) -> laravel::Result<Redirect> {

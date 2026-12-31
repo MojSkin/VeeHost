@@ -100,7 +100,14 @@ pub async fn send_typed(
     .await?;
 
     if email_preference_enabled(user_id, notification_type).await? {
-        let _ = crate::support::mail::send_notification_copy(user_id, title, body).await;
+        let _ = crate::support::mail::send_notification_copy(
+            user_id,
+            notification_type,
+            title,
+            body,
+            level,
+        )
+        .await;
     }
     Ok(notification)
 }
