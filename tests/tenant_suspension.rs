@@ -1,4 +1,4 @@
-use app::models::{Role, Tenant, User, Website};
+use app::models::{Node, NodeJob, Role, Tenant, User, Website, WebsiteWebServerConfig};
 use app::support::{hosting, permissions as catalog};
 use laravel::model::{create, update};
 use laravel::testing::prelude::*;
@@ -187,6 +187,110 @@ async fn suspended_personal_tenant_blocks_owner_and_members(app: Application) ->
         .form([("email", member.email.as_str()), ("password", "password")])
         .await
         .assert_redirect_to("/dashboard");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn suspending_tenant_serves_503_and_activation_restores_website_config(app: Application) -> laravel::Result<()> {
+    let reseller = user_with_role(catalog::RESELLER_ROLE).await?;
+    let customer = user_with_role(catalog::CUSTOMER_ROLE).await?;
+    let node = create!(Node {
+        name: "suspension-node",
+        hostname: Some("node.example.com".to_owned()),
+        ip_address: Some("203.0.113.20".to_owned()),
+        status: "online",
+        last_seen_at: Some(laravel::now()),
+    })
+    .await?;
+
+    app.post("/reseller/tenants")
+        .acting_as(&reseller)
+        .form([
+            ("name", "Site Client"),
+            ("slug", "site-client"),
+            ("owner_email", customer.email.as_str()),
+        ])
+        .await
+        .assert_redirect_to("/reseller");
+    let tenant = Tenant::query()
+        .filter(Tenant::slug.eq("site-client"))
+        .first_or_fail()
+        .await?;
+
+    let website = create!(Website {
+        tenant_id: tenant.id,
+        owner_id: Some(customer.id),
+        node_id: Some(node.id),
+        name: "Client Site",
+        slug: "client-site",
+        primary_domain: Some("client.example.com".to_owned()),
+        website_type: "php",
+        document_root: "public",
+        status: "active",
+        php_version: Some("8.3".to_owned()),
+    })
+    .await?;
+
+    app.post(format!("/websites/{}/sync", website.id))
+        .acting_as(&customer)
+        .await
+        .assert_redirect_to("/websites");
+    let active_config = WebsiteWebServerConfig::query()
+        .filter(WebsiteWebServerConfig::website_id.eq(website.id) & WebsiteWebServerConfig::engine.eq("nginx"))
+        .first_or_fail()
+        .await?;
+    assert!(active_config.config.contains("try_files $uri $uri/ /index.php?$query_string;"));
+    assert!(!active_config.config.contains("return 503;"));
+
+    app.post(format!("/reseller/tenants/{}/suspend", tenant.id))
+        .acting_as(&reseller)
+        .await
+        .assert_redirect_to("/reseller");
+
+    let website = Website::query()
+        .filter(Website::id.eq(website.id))
+        .first_or_fail()
+        .await?;
+    assert_eq!(website.status, "suspended");
+    let suspended_config = WebsiteWebServerConfig::query()
+        .filter(WebsiteWebServerConfig::website_id.eq(website.id) & WebsiteWebServerConfig::engine.eq("nginx"))
+        .first_or_fail()
+        .await?;
+    assert!(suspended_config.config.contains("return 503;"));
+    assert!(!suspended_config.config.contains("try_files"));
+    assert!(!suspended_config.config.contains("fastcgi_pass"));
+    let jobs = NodeJob::query()
+        .filter(NodeJob::node_id.eq(node.id) & NodeJob::kind.eq("nginx.apply_site"))
+        .order_by(NodeJob::id.desc())
+        .get()
+        .await?;
+    let payload: serde_json::Value = serde_json::from_str(jobs[0].payload.as_deref().unwrap()).unwrap();
+    assert!(payload["config"].as_str().unwrap().contains("return 503;"));
+
+    app.post(format!("/reseller/tenants/{}/activate", tenant.id))
+        .acting_as(&reseller)
+        .await
+        .assert_redirect_to("/reseller");
+
+    let website = Website::query()
+        .filter(Website::id.eq(website.id))
+        .first_or_fail()
+        .await?;
+    assert_ne!(website.status, "suspended");
+    let restored_config = WebsiteWebServerConfig::query()
+        .filter(WebsiteWebServerConfig::website_id.eq(website.id) & WebsiteWebServerConfig::engine.eq("nginx"))
+        .first_or_fail()
+        .await?;
+    assert!(restored_config.config.contains("try_files $uri $uri/ /index.php?$query_string;"));
+    assert!(!restored_config.config.contains("return 503;"));
+    let jobs = NodeJob::query()
+        .filter(NodeJob::node_id.eq(node.id) & NodeJob::kind.eq("nginx.apply_site"))
+        .order_by(NodeJob::id.desc())
+        .get()
+        .await?;
+    let payload: serde_json::Value = serde_json::from_str(jobs[0].payload.as_deref().unwrap()).unwrap();
+    assert!(!payload["config"].as_str().unwrap().contains("return 503;"));
 
     Ok(())
 }
