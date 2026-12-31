@@ -20,6 +20,7 @@ pub mod files;
 pub mod locale;
 pub mod monitoring;
 pub mod node_api;
+pub mod node_jobs;
 pub mod nodes;
 pub mod otp;
 pub mod passwords;

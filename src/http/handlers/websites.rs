@@ -7,7 +7,7 @@ use serde::Serialize;
 use serde_json::json;
 
 use crate::models::{Domain, Node, RuntimeProfile, SslCertificate, User, Website, WebsitePolicy};
-use crate::support::{access, audit, hosting, permissions, quotas, web_server};
+use crate::support::{access, audit, hosting, permissions, quotas, scheduler, web_server};
 
 #[derive(Serialize)]
 pub struct DomainRow {
@@ -258,6 +258,12 @@ pub async fn store(user: Authenticated<User>, Valid(form): Valid<SaveWebsite>) -
 
     validate_node(form.node_id).await?;
 
+    // Without an explicit node, schedule the website on the least-loaded online node.
+    let node_id = match form.node_id {
+        Some(node_id) => Some(node_id),
+        None => scheduler::choose_node().await?,
+    };
+
     let tenant = hosting::personal_tenant(&user).await?;
 
     if quotas::website_limit_reached(tenant.id).await? {
@@ -267,7 +273,7 @@ pub async fn store(user: Authenticated<User>, Valid(form): Valid<SaveWebsite>) -
     let mut website = create!(Website {
         tenant_id: tenant.id,
         owner_id: Some(user.id),
-        node_id: form.node_id,
+        node_id,
         runtime_profile_id: Some(runtime.id),
         name: form.name.trim(),
         slug: &slug,

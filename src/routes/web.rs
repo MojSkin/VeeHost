@@ -3,7 +3,7 @@ use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    admin, admin_billing, admin_dns, admin_roles, admin_tenants, admin_users, api_tokens, audit_logs, auth, backups, billing, cron, dashboard, databases, deployments, dns, domains, files, locale, monitoring, nodes, otp, passwords, processes, security,
+    admin, admin_billing, admin_dns, admin_roles, admin_tenants, admin_users, api_tokens, audit_logs, auth, backups, billing, cron, dashboard, databases, deployments, dns, domains, files, locale, monitoring, node_jobs, nodes, otp, passwords, processes, security,
     quotas, reseller, ssl, translations, two_factor, website_logs, website_settings, websites, welcome,
 };
 
@@ -159,6 +159,9 @@ pub fn routes(route: &mut Router) {
         route.post("/admin/invoices/{invoice}/pay", admin_billing::pay_invoice);
         route.get("/admin/audit-logs", audit_logs::index);
         route.get("/admin/nodes", nodes::index);
+        route.get("/admin/node-jobs", node_jobs::index);
+        route.post("/admin/node-jobs", node_jobs::store);
+        route.post("/admin/node-jobs/{job}/retry", node_jobs::retry);
         route.get("/admin/monitoring", monitoring::index);
         route.post("/admin/monitoring/alerts/{alert}/resolve", monitoring::resolve);
         route.post("/admin/nodes/{node}/rotate", nodes::rotate);
