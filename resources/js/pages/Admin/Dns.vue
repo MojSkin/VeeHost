@@ -23,6 +23,7 @@ type ProviderWarning = {
     name: string;
     status: string;
     message: string;
+    edit_url: string;
 };
 
 type ZoneRow = {
@@ -51,7 +52,10 @@ const props = defineProps<{
 }>();
 
 const t = useTranslator();
-const editingId = ref<number | null>(null);
+const requestedEdit = typeof window !== 'undefined' ? Number(new URLSearchParams(window.location.search).get('edit')) : NaN;
+const editingId = ref<number | null>(
+    Number.isInteger(requestedEdit) && props.providers.some((provider) => provider.id === requestedEdit) ? requestedEdit : null,
+);
 const editingProvider = computed(() => props.providers.find((provider) => provider.id === editingId.value) ?? null);
 
 function toggleEdit(id: number) {
@@ -108,10 +112,15 @@ function statusVariant(status: string): 'neutral' | 'accent' | 'success' | 'warn
             role="alert"
             class="mb-8 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 shadow-xs"
         >
-            <h2 class="mb-2 text-sm font-semibold">{{ t('DNS provider warnings') }}</h2>
+            <h2 class="mb-2 text-sm font-semibold">
+                {{ t('DNS provider warnings (:count)', { count: props.warnings.length }) }}
+            </h2>
             <ul class="list-inside list-disc space-y-1">
-                <li v-for="warning in props.warnings" :key="warning.provider_id">
-                    {{ warning.message }}
+                <li v-for="warning in props.warnings" :key="warning.provider_id" class="flex flex-wrap items-center justify-between gap-2">
+                    <span>{{ warning.message }}</span>
+                    <a v-if="props.canManage" :href="warning.edit_url" class="font-medium underline underline-offset-2 hover:text-amber-700">
+                        {{ t('Edit provider') }}
+                    </a>
                 </li>
             </ul>
         </section>
