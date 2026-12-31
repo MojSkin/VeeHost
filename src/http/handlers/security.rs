@@ -6,7 +6,7 @@ use serde_json::json;
 
 use crate::http::handlers::dashboard;
 use crate::models::User;
-use crate::support::audit;
+use crate::support::{audit, settings};
 
 pub async fn show(user: Authenticated<User>, two_factor: TwoFactor<User>) -> laravel::Result<Page> {
     let setup = match two_factor.pending()? {
@@ -95,6 +95,8 @@ pub struct UpdatePassword {
 }
 
 pub async fn update_password(auth: Auth<User>, Valid(form): Valid<UpdatePassword>) -> laravel::Result<Redirect> {
+    settings::enforce_password(form.password.as_ref()).await?;
+
     auth.update_password(&form.password).await?;
 
     if let Some(user) = auth.user().await? {
