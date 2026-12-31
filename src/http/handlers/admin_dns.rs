@@ -1,5 +1,5 @@
 use laravel::inertia::{self, Page, props};
-use laravel::model::create;
+use laravel::model::{create, update};
 use laravel::prelude::*;
 use laravel::validation::invalid;
 use serde::Serialize;
@@ -18,6 +18,13 @@ pub struct SaveProvider {
     endpoint: Option<String>,
     #[validate(max_length(2048))]
     api_key: Option<String>,
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct RotateProviderKey {
+    #[validate(required, max_length(2048))]
+    api_key: String,
 }
 
 #[derive(Serialize)]
@@ -182,6 +189,130 @@ pub async fn store_provider(user: Authenticated<User>, Valid(form): Valid<SavePr
     .await?;
 
     Ok(Redirect::to("/admin/dns").with("status", "DNS provider was created."))
+}
+
+async fn store_provider_key(provider_id: u64, api_key: &str) -> laravel::Result<()> {
+    let encrypted = laravel::crypt::encrypt_string(api_key).map_err(|_| laravel::abort(500))?;
+    let credentials = DnsCredential::query()
+        .filter(DnsCredential::dns_provider_id.eq(provider_id) & DnsCredential::status.eq("active"))
+        .order_by(DnsCredential::id.asc())
+        .get()
+        .await?;
+
+    if credentials.is_empty() {
+        create!(DnsCredential {
+            dns_provider_id: provider_id,
+            name: Some("API key"),
+            secret_encrypted: Some(encrypted.as_str()),
+            status: "active",
+        })
+        .await?;
+        return Ok(());
+    }
+
+    for mut credential in credentials {
+        update!(credential { secret_encrypted: Some(encrypted.as_str()) }).await?;
+    }
+    Ok(())
+}
+
+pub async fn update_provider(
+    user: Authenticated<User>,
+    Params(provider_id): Params<u64>,
+    Valid(form): Valid<SaveProvider>,
+) -> laravel::Result<Redirect> {
+    authorize_admin(&user, permissions::DNS_MANAGE).await?;
+
+    let Some(mut provider) = DnsProvider::query()
+        .filter(DnsProvider::id.eq(provider_id))
+        .first()
+        .await?
+    else {
+        return Err(laravel::abort(404));
+    };
+
+    let name = form.name.trim().to_owned();
+    if name.is_empty() {
+        invalid!(name => "The provider name is required.");
+    }
+    let driver = form.driver.trim().to_ascii_lowercase();
+    if !dns_support::valid_provider_driver(&driver) {
+        invalid!(driver => "The DNS provider driver is not supported.");
+    }
+    let endpoint = form
+        .endpoint
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned);
+    if let Some(ref endpoint) = endpoint
+        && !dns_support::valid_endpoint(endpoint)
+    {
+        invalid!(endpoint => "The endpoint must be an http or https URL.");
+    }
+    let api_key = form
+        .api_key
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned);
+
+    update!(provider {
+        name: name.as_str(),
+        driver: driver.as_str(),
+        endpoint: endpoint.as_deref(),
+    })
+    .await?;
+
+    let key_rotated = api_key.is_some();
+    if let Some(api_key) = api_key {
+        store_provider_key(provider.id, &api_key).await?;
+    }
+
+    audit::record(
+        Some(&user),
+        "dns.provider_updated",
+        &format!(
+            "Updated DNS provider '{}'{}",
+            provider.name,
+            if key_rotated { " and rotated its API key" } else { "" }
+        ),
+    )
+    .await?;
+
+    Ok(Redirect::to("/admin/dns").with("status", "DNS provider was updated."))
+}
+
+pub async fn rotate_provider_key(
+    user: Authenticated<User>,
+    Params(provider_id): Params<u64>,
+    Valid(form): Valid<RotateProviderKey>,
+) -> laravel::Result<Redirect> {
+    authorize_admin(&user, permissions::DNS_MANAGE).await?;
+
+    let Some(provider) = DnsProvider::query()
+        .filter(DnsProvider::id.eq(provider_id))
+        .first()
+        .await?
+    else {
+        return Err(laravel::abort(404));
+    };
+
+    let api_key = form.api_key.trim();
+    if api_key.is_empty() {
+        invalid!(api_key => "The API key is required.");
+    }
+
+    store_provider_key(provider.id, api_key).await?;
+
+    audit::record(
+        Some(&user),
+        "dns.provider_key_rotated",
+        &format!("Rotated the API key of DNS provider '{}'", provider.name),
+    )
+    .await?;
+
+    Ok(Redirect::to("/admin/dns").with("status", "DNS provider API key was rotated."))
 }
 
 pub async fn destroy_provider(
