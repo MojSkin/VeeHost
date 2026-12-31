@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Form } from '@inertiajs/vue3';
+import { reactive, watch } from 'vue';
 
 import Badge from '../../components/ui/Badge.vue';
 import Button from '../../components/ui/Button.vue';
@@ -46,8 +47,34 @@ const props = defineProps<{
     canManage: boolean;
 }>();
 
+type TemplateDraft = { subject: string; body: string };
+
+const sampleValues: Record<string, string> = {
+    title: 'Monitoring alert: cpu_percent',
+    body: 'CPU usage is 97% on web-1.',
+    level: 'critical',
+    user_name: 'Alex',
+};
+
 const t = useTranslator();
 const placeholders = ['{{title}}', '{{body}}', '{{level}}', '{{notification_type}}', '{{user_name}}'];
+const drafts = reactive<Record<string, TemplateDraft>>({});
+
+watch(
+    () => props.templates,
+    (templates) => {
+        for (const key of Object.keys(drafts)) delete drafts[key];
+        for (const template of templates) {
+            drafts[template.key] = { subject: template.subject, body: template.body };
+        }
+    },
+    { immediate: true, deep: true },
+);
+
+function renderPreview(key: string, text: string): string {
+    const values: Record<string, string> = { ...sampleValues, notification_type: key };
+    return text.replace(/\{\{\s*([a-z_]+)\s*\}\}/g, (match, name: string) => values[name] ?? match);
+}
 
 function statusVariant(status: string): 'neutral' | 'accent' | 'success' | 'warning' | 'danger' {
     if (status === 'sent') return 'success';
@@ -160,13 +187,29 @@ function statusVariant(status: string): 'neutral' | 'accent' | 'success' | 'warn
                     <Form :action="`/admin/email/templates/${template.key}`" method="post" class="space-y-3" v-slot="{ errors, processing }">
                         <div class="space-y-1">
                             <label class="block text-xs font-medium text-zinc-600">{{ t('Subject') }}</label>
-                            <input :value="template.subject" name="subject" class="block w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm" />
+                            <input v-model="drafts[template.key].subject" name="subject" class="block w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm" />
                             <p v-if="errors.subject" class="text-xs text-red-600">{{ errors.subject }}</p>
                         </div>
                         <div class="space-y-1">
                             <label class="block text-xs font-medium text-zinc-600">{{ t('Body') }}</label>
-                            <textarea :value="template.body" name="body" rows="4" class="block w-full rounded-lg border border-zinc-300 px-3 py-2 font-mono text-xs"></textarea>
+                            <textarea v-model="drafts[template.key].body" name="body" rows="4" class="block w-full rounded-lg border border-zinc-300 px-3 py-2 font-mono text-xs"></textarea>
                             <p v-if="errors.body" class="text-xs text-red-600">{{ errors.body }}</p>
+                        </div>
+                        <div class="rounded-lg border border-zinc-200 bg-zinc-50 p-3">
+                            <p class="mb-1 text-xs font-semibold text-zinc-700">{{ t('Preview with sample values') }}</p>
+                            <p class="mb-2 text-xs text-zinc-500">
+                                {{ t('Title:') }} {{ sampleValues.title }} · {{ t('Body:') }} {{ sampleValues.body }} ·
+                                {{ t('Level:') }} {{ sampleValues.level }} · {{ t('User:') }} {{ sampleValues.user_name }} ·
+                                {{ t('Type:') }} {{ template.key }}
+                            </p>
+                            <p class="text-xs text-zinc-500">{{ t('Subject') }}</p>
+                            <p class="text-sm font-medium break-words text-zinc-900">
+                                {{ renderPreview(template.key, drafts[template.key].subject) }}
+                            </p>
+                            <p class="mt-2 text-xs text-zinc-500">{{ t('Body') }}</p>
+                            <p class="text-sm break-words whitespace-pre-wrap text-zinc-900">
+                                {{ renderPreview(template.key, drafts[template.key].body) }}
+                            </p>
                         </div>
                         <div class="flex flex-wrap items-center gap-2">
                             <Button type="submit" variant="secondary" :disabled="processing">{{ t('Save template') }}</Button>
