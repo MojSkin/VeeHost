@@ -9,6 +9,7 @@ async fn dns_model_covers_providers_zones_records_and_assignments(app: Applicati
     let _ = &app;
 
     let tenant = create!(Tenant {
+        parent_id: None,
         name: "DNS Tenant",
         slug: "dns-tenant",
         owner_id: None,

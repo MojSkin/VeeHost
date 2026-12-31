@@ -170,6 +170,7 @@ async fn seed_job(
 
 async fn site(node_id: u64, prefix: &str) -> laravel::Result<(Website, Domain)> {
     let tenant = create!(Tenant {
+        parent_id: None,
         name: format!("{prefix} Tenant"),
         slug: format!("{prefix}-tenant"),
         owner_id: None,

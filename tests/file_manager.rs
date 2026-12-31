@@ -9,6 +9,7 @@ async fn file_manager_root_is_the_active_site_directory(app: Application) -> lar
     let _ = &app;
 
     let tenant = create!(Tenant {
+        parent_id: None,
         name: "Files Tenant",
         slug: "files-tenant",
         owner_id: None,

@@ -42,6 +42,7 @@ async fn administrators_can_add_and_remove_tenant_members(app: Application) -> l
     let member = User::factory().create().await?;
 
     let tenant = create!(Tenant {
+        parent_id: None,
         name: "Acme",
         slug: "acme",
         owner_id: Some(admin.id),
@@ -83,6 +84,7 @@ async fn adding_a_missing_user_returns_a_validation_error(app: Application) -> l
     let admin = admin().await?;
 
     let tenant = create!(Tenant {
+        parent_id: None,
         name: "Acme",
         slug: "acme-missing",
         owner_id: Some(admin.id),
@@ -106,6 +108,7 @@ async fn adding_a_duplicate_member_returns_a_validation_error(app: Application) 
     let member = User::factory().create().await?;
 
     let tenant = create!(Tenant {
+        parent_id: None,
         name: "Acme",
         slug: "acme-duplicate",
         owner_id: Some(admin.id),
@@ -135,6 +138,7 @@ async fn removing_a_non_member_returns_not_found(app: Application) -> laravel::R
     let stranger = User::factory().create().await?;
 
     let tenant = create!(Tenant {
+        parent_id: None,
         name: "Acme",
         slug: "acme-remove",
         owner_id: Some(admin.id),
@@ -156,6 +160,7 @@ async fn customers_cannot_manage_tenant_members(app: Application) -> laravel::Re
     let member = User::factory().create().await?;
 
     let tenant = create!(Tenant {
+        parent_id: None,
         name: "Acme",
         slug: "acme-isolation",
         owner_id: None,

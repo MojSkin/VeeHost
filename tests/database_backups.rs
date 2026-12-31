@@ -16,6 +16,7 @@ async fn customer() -> laravel::Result<User> {
 
 async fn site(user: &User) -> laravel::Result<Website> {
     let tenant = create!(Tenant {
+        parent_id: None,
         name: format!("Backup Tenant {}", user.id),
         slug: format!("backup-tenant-{}", user.id),
         owner_id: Some(user.id),
@@ -133,6 +134,7 @@ async fn database_backups_can_be_restored_and_deleted_by_owner(app: Application)
 async fn database_backup_jobs_queue_expected_job_kind(app: Application) -> laravel::Result<()> {
     let user = customer().await?;
     let tenant = create!(Tenant {
+        parent_id: None,
         name: format!("Backup Job Tenant {}", user.id),
         slug: format!("backup-job-tenant-{}", user.id),
         owner_id: Some(user.id),

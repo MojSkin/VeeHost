@@ -15,6 +15,7 @@ async fn customer() -> laravel::Result<User> {
 
 async fn site(user: &User) -> laravel::Result<Website> {
     let tenant = create!(Tenant {
+        parent_id: None,
         name: format!("Schedule Tenant {}", user.id),
         slug: format!("schedule-tenant-{}", user.id),
         owner_id: Some(user.id),

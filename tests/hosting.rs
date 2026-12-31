@@ -31,6 +31,7 @@ async fn node() -> laravel::Result<Node> {
 async fn web_server_config_generation_respects_website_type(app: Application) -> laravel::Result<()> {
     let _ = &app;
     let tenant = create!(Tenant {
+        parent_id: None,
         name: "Acme",
         slug: "acme",
         owner_id: None,

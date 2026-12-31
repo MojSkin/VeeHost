@@ -23,6 +23,7 @@ async fn customer() -> laravel::Result<User> {
 
 async fn site(user: &User) -> laravel::Result<Website> {
     let tenant = create!(Tenant {
+        parent_id: None,
         name: "File Manager Tenant",
         slug: format!("file-manager-tenant-{}", user.id),
         owner_id: Some(user.id),

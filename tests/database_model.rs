@@ -9,6 +9,7 @@ async fn database_manager_model_covers_users_permissions_connections_and_backups
     let _ = &app;
 
     let tenant = create!(Tenant {
+        parent_id: None,
         name: "DB Tenant",
         slug: "db-tenant",
         owner_id: None,

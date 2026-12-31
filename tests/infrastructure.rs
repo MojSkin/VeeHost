@@ -41,6 +41,7 @@ async fn tenants_track_their_members(app: Application) -> laravel::Result<()> {
     let member = User::factory().create().await?;
 
     let tenant = create!(Tenant {
+        parent_id: None,
         name: "Acme Hosting",
         slug: "acme-hosting",
         owner_id: Some(owner.id),

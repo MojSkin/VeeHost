@@ -7,6 +7,7 @@ async fn ssl_certificates_link_domains_renewals_and_deployments(app: Application
     let _ = &app;
 
     let tenant = create!(Tenant {
+        parent_id: None,
         name: "SSL Tenant",
         slug: "ssl-tenant",
         owner_id: None,

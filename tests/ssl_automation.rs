@@ -32,6 +32,7 @@ async fn node() -> laravel::Result<Node> {
 async fn site(node_id: Option<u64>) -> laravel::Result<(Website, Domain)> {
     let id = unique_id();
     let tenant = create!(Tenant {
+        parent_id: None,
         name: format!("Auto SSL Tenant {id}"),
         slug: format!("auto-ssl-tenant-{id}"),
         owner_id: None,

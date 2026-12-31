@@ -25,6 +25,7 @@ pub mod otp;
 pub mod passwords;
 pub mod processes;
 pub mod quotas;
+pub mod reseller;
 pub mod security;
 pub mod ssl;
 pub mod translations;

@@ -19,6 +19,7 @@ async fn customer() -> laravel::Result<User> {
 
 async fn site(user: &User) -> laravel::Result<(Website, Domain)> {
     let tenant = create!(Tenant {
+        parent_id: None,
         name: "Database Tenant",
         slug: format!("database-tenant-{}", user.id),
         owner_id: Some(user.id),

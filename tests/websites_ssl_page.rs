@@ -18,6 +18,7 @@ async fn websites_page_shows_domain_certificate_status_and_expiry(app: Applicati
     let user = customer().await?;
 
     let tenant = create!(Tenant {
+        parent_id: None,
         name: "SSL Page Tenant",
         slug: "ssl-page-tenant",
         owner_id: Some(user.id),

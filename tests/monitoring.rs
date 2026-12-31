@@ -41,6 +41,7 @@ async fn node() -> laravel::Result<Node> {
 async fn website(user: &User, node_id: Option<u64>) -> laravel::Result<Website> {
     let value = unique();
     let tenant = create!(Tenant {
+        parent_id: None,
         name: format!("Monitor Tenant {value}"),
         slug: format!("monitor-tenant-{value}"),
         owner_id: Some(user.id),
