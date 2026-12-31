@@ -7,6 +7,12 @@ import EmptyState from '../../components/ui/EmptyState.vue';
 import PanelLayout from '../../layouts/PanelLayout.vue';
 import { useTranslator } from '../../lib/i18n';
 
+type TenantUserRow = {
+    id: number;
+    name: string;
+    email: string;
+};
+
 type TenantRow = {
     id: number;
     name: string;
@@ -14,6 +20,7 @@ type TenantRow = {
     status: string;
     owner_email: string | null;
     websites: number;
+    users: TenantUserRow[];
 };
 
 const props = defineProps<{ tenants: TenantRow[]; canManage: boolean }>();
@@ -71,6 +78,7 @@ function statusVariant(status: string): 'neutral' | 'accent' | 'success' | 'warn
                         <tr>
                             <th class="px-6 py-3 text-start">{{ t('Name') }}</th>
                             <th class="px-6 py-3 text-start">{{ t('Owner') }}</th>
+                            <th class="px-6 py-3 text-start">{{ t('Members') }}</th>
                             <th class="px-6 py-3 text-start">{{ t('Status') }}</th>
                             <th class="px-6 py-3 text-start">{{ t('Websites') }}</th>
                             <th class="px-6 py-3 text-start">{{ t('Actions') }}</th>
@@ -83,6 +91,24 @@ function statusVariant(status: string): 'neutral' | 'accent' | 'success' | 'warn
                                 <p class="text-xs text-zinc-500">{{ tenant.slug }}</p>
                             </td>
                             <td class="px-6 py-4 text-zinc-600">{{ tenant.owner_email ?? '—' }}</td>
+                            <td class="px-6 py-4">
+                                <ul v-if="tenant.users.length" class="space-y-1 text-xs">
+                                    <li v-for="member in tenant.users" :key="member.id" class="flex flex-wrap items-center justify-between gap-2">
+                                        <span class="text-zinc-700">{{ member.name }} <span class="text-zinc-500">{{ member.email }}</span></span>
+                                        <Form v-if="props.canManage" :action="`/reseller/tenants/${tenant.id}/users/${member.id}/delete`" method="post" v-slot="{ processing }">
+                                            <Button type="submit" variant="ghost" :disabled="processing">{{ t('Remove') }}</Button>
+                                        </Form>
+                                    </li>
+                                </ul>
+                                <p v-else class="text-xs text-zinc-400">—</p>
+                                <Form v-if="props.canManage" :action="`/reseller/tenants/${tenant.id}/users`" method="post" class="mt-2 flex flex-wrap items-start gap-1" v-slot="{ errors, processing }">
+                                    <div class="space-y-1">
+                                        <input name="identifier" :placeholder="t('Email or name')" class="block w-40 rounded-lg border border-zinc-300 px-2 py-1 text-xs" />
+                                        <p v-if="errors.identifier" class="text-xs text-red-600">{{ errors.identifier }}</p>
+                                    </div>
+                                    <Button type="submit" variant="secondary" :disabled="processing">{{ t('Add member') }}</Button>
+                                </Form>
+                            </td>
                             <td class="px-6 py-4 whitespace-nowrap">
                                 <Badge :variant="statusVariant(tenant.status)">{{ tenant.status }}</Badge>
                             </td>

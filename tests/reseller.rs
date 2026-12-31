@@ -187,3 +187,164 @@ async fn resellers_access_child_tenant_websites_but_not_other_tenants(app: Appli
 
     Ok(())
 }
+
+#[laravel::test]
+async fn resellers_create_edit_websites_and_manage_members_in_child_tenants(app: Application) -> laravel::Result<()> {
+    let other_reseller = reseller().await?;
+    let other_customer = customer().await?;
+    let reseller = reseller().await?;
+    let customer = customer().await?;
+    let member = User::factory().create().await?;
+
+    app.post("/reseller/tenants")
+        .acting_as(&reseller)
+        .form([
+            ("name", "Child Agency"),
+            ("slug", "child-agency"),
+            ("owner_email", customer.email.as_str()),
+        ])
+        .await
+        .assert_redirect_to("/reseller");
+
+    let child = Tenant::query()
+        .filter(Tenant::slug.eq("child-agency"))
+        .first_or_fail()
+        .await?;
+    let child_id = child.id.to_string();
+
+    // The reseller creates a website inside the child tenant.
+    app.post("/websites")
+        .acting_as(&reseller)
+        .form([
+            ("name", "Agency Site"),
+            ("website_type", "static"),
+            ("document_root", "public"),
+            ("slug", "agency-site"),
+            ("tenant_id", child_id.as_str()),
+        ])
+        .await
+        .assert_redirect_to("/websites");
+
+    let website = Website::query()
+        .filter(Website::slug.eq("agency-site"))
+        .first_or_fail()
+        .await?;
+    assert_eq!(website.tenant_id, child.id);
+    assert_eq!(website.owner_id, Some(customer.id));
+
+    // The reseller sees the site and can edit it.
+    app.get("/websites")
+        .acting_as(&reseller)
+        .await
+        .assert_inertia()
+        .has_count("websites", 1);
+    app.post(format!("/websites/{}/update", website.id))
+        .acting_as(&reseller)
+        .form([
+            ("name", "Agency Site Edited"),
+            ("website_type", "static"),
+            ("document_root", "public"),
+            ("slug", "agency-site"),
+        ])
+        .await
+        .assert_redirect_to("/websites");
+    let edited = Website::query()
+        .filter(Website::id.eq(website.id))
+        .first_or_fail()
+        .await?;
+    assert_eq!(edited.name, "Agency Site Edited");
+
+    // Other resellers and plain customers cannot create sites in this child tenant.
+    app.post("/websites")
+        .acting_as(&other_reseller)
+        .form([
+            ("name", "Blocked Site"),
+            ("website_type", "static"),
+            ("document_root", "public"),
+            ("slug", "blocked-site"),
+            ("tenant_id", child_id.as_str()),
+        ])
+        .await
+        .assert_forbidden();
+    app.post("/websites")
+        .acting_as(&other_customer)
+        .form([
+            ("name", "Blocked Site"),
+            ("website_type", "static"),
+            ("document_root", "public"),
+            ("slug", "blocked-site"),
+            ("tenant_id", child_id.as_str()),
+        ])
+        .await
+        .assert_forbidden();
+    app.post(format!("/websites/{}/update", website.id))
+        .acting_as(&other_reseller)
+        .form([
+            ("name", "Hacked"),
+            ("website_type", "static"),
+            ("document_root", "public"),
+        ])
+        .await
+        .assert_forbidden();
+
+    // The reseller adds a member to the child tenant.
+    app.post(format!("/reseller/tenants/{}/users", child.id))
+        .acting_as(&reseller)
+        .form([("identifier", member.email.as_str())])
+        .await
+        .assert_redirect_to("/reseller");
+    let updated = Tenant::query()
+        .with(Tenant::users)
+        .filter(Tenant::id.eq(child.id))
+        .first_or_fail()
+        .await?;
+    assert!(updated.users.iter().any(|user| user.id == member.id));
+
+    let page = app.get("/reseller").acting_as(&reseller).await.assert_inertia();
+    assert_eq!(page.prop("tenants.0.id").and_then(|value| value.as_u64()), Some(child.id));
+    assert!(page.prop("tenants.0.users").and_then(|value| value.as_array()).is_some_and(|users| users.iter().any(|user| user["id"].as_u64() == Some(member.id))));
+
+    // Duplicate and unknown members are rejected.
+    app.post(format!("/reseller/tenants/{}/users", child.id))
+        .acting_as(&reseller)
+        .from("/reseller")
+        .form([("identifier", member.email.as_str())])
+        .await
+        .assert_redirect_back_with_errors(&["identifier"]);
+    app.post(format!("/reseller/tenants/{}/users", child.id))
+        .acting_as(&reseller)
+        .from("/reseller")
+        .form([("identifier", "nobody@example.com")])
+        .await
+        .assert_redirect_back_with_errors(&["identifier"]);
+
+    // Other resellers and customers cannot manage members of this child tenant.
+    app.post(format!("/reseller/tenants/{}/users", child.id))
+        .acting_as(&other_reseller)
+        .form([("identifier", other_customer.email.as_str())])
+        .await
+        .assert_forbidden();
+    app.post(format!("/reseller/tenants/{}/users", child.id))
+        .acting_as(&customer)
+        .form([("identifier", other_customer.email.as_str())])
+        .await
+        .assert_forbidden();
+
+    // The reseller removes the member.
+    app.post(format!("/reseller/tenants/{}/users/{}/delete", child.id, member.id))
+        .acting_as(&reseller)
+        .await
+        .assert_redirect_to("/reseller");
+    let updated = Tenant::query()
+        .with(Tenant::users)
+        .filter(Tenant::id.eq(child.id))
+        .first_or_fail()
+        .await?;
+    assert!(!updated.users.iter().any(|user| user.id == member.id));
+    app.post(format!("/reseller/tenants/{}/users/{}/delete", child.id, member.id))
+        .acting_as(&reseller)
+        .await
+        .assert_status(404);
+
+    Ok(())
+}
