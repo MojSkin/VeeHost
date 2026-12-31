@@ -61,6 +61,17 @@ async fn authorize_admin(user: &User, permission: &str) -> laravel::Result<()> {
     access::authorize(user, permission).await
 }
 
+async fn ensure_unique_name(name: &str, ignore_id: Option<u64>) -> laravel::Result<()> {
+    let normalized = name.trim().to_lowercase();
+    let providers = DnsProvider::query().get().await?;
+    if providers.iter().any(|provider| {
+        Some(provider.id) != ignore_id && provider.name.trim().to_lowercase() == normalized
+    }) {
+        invalid!(name => "A DNS provider with this name already exists.");
+    }
+    Ok(())
+}
+
 pub async fn index(user: Authenticated<User>) -> laravel::Result<Page> {
     authorize_admin(&user, permissions::DNS_VIEW).await?;
 
@@ -140,6 +151,7 @@ pub async fn store_provider(user: Authenticated<User>, Valid(form): Valid<SavePr
     if name.is_empty() {
         invalid!(name => "The provider name is required.");
     }
+    ensure_unique_name(&name, None).await?;
     let driver = form.driver.trim().to_ascii_lowercase();
     if !dns_support::valid_provider_driver(&driver) {
         invalid!(driver => "The DNS provider driver is not supported.");
@@ -235,6 +247,7 @@ pub async fn update_provider(
     if name.is_empty() {
         invalid!(name => "The provider name is required.");
     }
+    ensure_unique_name(&name, Some(provider.id)).await?;
     let driver = form.driver.trim().to_ascii_lowercase();
     if !dns_support::valid_provider_driver(&driver) {
         invalid!(driver => "The DNS provider driver is not supported.");
