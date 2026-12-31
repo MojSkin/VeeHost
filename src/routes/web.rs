@@ -4,7 +4,7 @@ use laravel::prelude::*;
 
 use crate::http::handlers::{
     admin, admin_billing, admin_dns, admin_roles, admin_security, admin_tenants, admin_users, api_tokens, audit_logs, auth, backups, billing, cron, dashboard, databases, deployments, dns, domains, files, locale, monitoring, node_jobs, nodes, otp, passwords, processes, security,
-    quotas, reseller, ssl, translations, two_factor, website_logs, website_settings, websites, welcome,
+    notifications, quotas, reseller, ssl, translations, two_factor, website_logs, website_settings, websites, welcome,
 };
 
 pub fn routes(route: &mut Router) {
@@ -38,6 +38,9 @@ pub fn routes(route: &mut Router) {
 
     route.middleware(Authenticate).group(|route| {
         route.get("/dashboard", dashboard::show);
+        route.get("/notifications", notifications::index);
+        route.post("/notifications/read-all", notifications::mark_all_read);
+        route.post("/notifications/{notification}/read", notifications::mark_read);
         route.get("/billing", billing::index);
         route.post("/billing/subscribe", billing::subscribe);
         route.post("/billing/cancel", billing::cancel);

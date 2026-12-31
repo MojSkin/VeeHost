@@ -3,7 +3,7 @@ use laravel::prelude::*;
 use serde_json::json;
 
 use crate::models::User;
-use crate::support::{access, locales, translations};
+use crate::support::{access, locales, notifications, translations};
 
 pub struct HandleInertiaRequests;
 
@@ -17,6 +17,11 @@ impl inertia::Middleware for HandleInertiaRequests {
         let locale = laravel::lang::locale();
         let dictionary = translations::dictionary(&locale).await?;
         let available = locales::available().await?;
+
+        let unread_notifications = match &user {
+            Some(user) => notifications::unread_count(user.id).await.unwrap_or(0),
+            None => 0,
+        };
 
         let direction = available
             .iter()
@@ -32,6 +37,7 @@ impl inertia::Middleware for HandleInertiaRequests {
             translations => dictionary,
             auth => json!({ "user": user, "permissions": permissions }),
             status => request.session().ok().and_then(|session| session.get::<String>("status")),
+            unreadNotifications => unread_notifications,
         })
     }
 
