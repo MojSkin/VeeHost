@@ -39,6 +39,7 @@ pub fn routes(route: &mut Router) {
     route.middleware(Authenticate).group(|route| {
         route.get("/dashboard", dashboard::show);
         route.get("/notifications", notifications::index);
+        route.post("/notifications/preferences", notifications::update_preferences);
         route.post("/notifications/read-all", notifications::mark_all_read);
         route.post("/notifications/{notification}/read", notifications::mark_read);
         route.get("/billing", billing::index);

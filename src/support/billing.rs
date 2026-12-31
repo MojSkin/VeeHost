@@ -197,8 +197,9 @@ pub async fn mark_invoice_paid(invoice: &mut Invoice, method: &str, reference: O
     })
     .await?;
 
-    notifications::notify_tenant(
+    notifications::notify_tenant_typed(
         tenant_id,
+        notifications::TYPE_BILLING,
         "Invoice paid",
         &format!("Invoice {invoice_number} was paid successfully."),
         "success",

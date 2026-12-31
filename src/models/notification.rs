@@ -5,6 +5,7 @@ use laravel::time::Timestamp;
 pub struct Notification {
     pub id: u64,
     pub user_id: u64,
+    pub notification_type: String,
     pub title: String,
     pub body: String,
     pub level: String,

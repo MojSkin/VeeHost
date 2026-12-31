@@ -376,8 +376,9 @@ async fn apply_alert(
                         .first()
                         .await?
                     {
-                        notifications::notify_tenant(
+                        notifications::notify_tenant_typed(
                             website.tenant_id,
+                            notifications::TYPE_MONITORING,
                             &title,
                             &message,
                             severity,
@@ -386,8 +387,14 @@ async fn apply_alert(
                         .await?;
                     }
                 } else if node_id.is_some() {
-                    notifications::notify_admins(&title, &message, severity, Some("/admin/monitoring"))
-                        .await?;
+                    notifications::notify_admins_typed(
+                        notifications::TYPE_MONITORING,
+                        &title,
+                        &message,
+                        severity,
+                        Some("/admin/monitoring"),
+                    )
+                    .await?;
                 }
             }
         }

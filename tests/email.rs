@@ -332,3 +332,172 @@ async fn admins_configure_smtp_send_test_and_notifications_are_emailed(
 
     Ok(())
 }
+
+#[laravel::test]
+async fn users_can_choose_which_notification_types_are_emailed(app: Application) -> laravel::Result<()> {
+    let admin = admin().await?;
+    let owner = customer().await?;
+    let other = customer().await?;
+    let mock = MockSmtp::start();
+
+    app.post("/admin/email")
+        .acting_as(&admin)
+        .form([
+            ("from_address", "panel@example.com"),
+            ("host", "127.0.0.1"),
+            ("port", mock.port.to_string().as_str()),
+            ("encryption", "none"),
+        ])
+        .await
+        .assert_redirect_to("/admin/email");
+
+    let owner_tenant = create!(Tenant {
+        parent_id: None,
+        name: "Prefs Owner Tenant",
+        slug: format!("prefs-owner-{}", owner.id),
+        owner_id: Some(owner.id),
+        status: "active",
+    })
+    .await?;
+    let other_tenant = create!(Tenant {
+        parent_id: None,
+        name: "Prefs Other Tenant",
+        slug: format!("prefs-other-{}", other.id),
+        owner_id: Some(other.id),
+        status: "active",
+    })
+    .await?;
+
+    // Defaults: all email notification types are on.
+    let page = app.get("/notifications").acting_as(&owner).await.assert_ok().assert_inertia();
+    assert_eq!(page.prop("emailPreferences.0.key").and_then(|value| value.as_str()), Some("billing"));
+    assert_eq!(page.prop("emailPreferences.0.email_enabled").and_then(|value| value.as_bool()), Some(true));
+    assert_eq!(page.prop("emailPreferences.1.email_enabled").and_then(|value| value.as_bool()), Some(true));
+    assert_eq!(page.prop("emailPreferences.2.email_enabled").and_then(|value| value.as_bool()), Some(true));
+
+    // Owner chooses monitoring emails only (billing and system unchecked).
+    app.post("/notifications/preferences")
+        .acting_as(&owner)
+        .form([("monitoring", "1")])
+        .await
+        .assert_redirect_to("/notifications");
+
+    notifications::notify_tenant_typed(
+        owner_tenant.id,
+        notifications::TYPE_BILLING,
+        "Invoice paid",
+        "Invoice INV-100 was paid.",
+        "success",
+        Some("/billing"),
+    )
+    .await?;
+    notifications::notify_tenant_typed(
+        owner_tenant.id,
+        notifications::TYPE_MONITORING,
+        "Monitoring alert: cpu_percent",
+        "CPU is 97% (critical threshold 95%).",
+        "critical",
+        Some("/websites"),
+    )
+    .await?;
+    notifications::notify_tenant(
+        owner_tenant.id,
+        "System maintenance",
+        "Scheduled maintenance tonight.",
+        "info",
+        None,
+    )
+    .await?;
+
+    // In-app notifications still exist for every type.
+    assert_eq!(
+        Notification::query()
+            .filter(Notification::user_id.eq(owner.id))
+            .count()
+            .await?,
+        3
+    );
+    let owner_emails = EmailLog::query()
+        .filter(EmailLog::to_email.eq(owner.email.as_str()))
+        .get()
+        .await?;
+    assert_eq!(owner_emails.len(), 1, "only monitoring should be emailed");
+    assert_eq!(owner_emails[0].subject, "Monitoring alert: cpu_percent");
+    assert_eq!(
+        EmailLog::query()
+            .filter(EmailLog::to_email.eq(owner.email.as_str()) & EmailLog::subject.eq("Invoice paid"))
+            .count()
+            .await?,
+        0
+    );
+
+    // Another user keeps the default and still receives billing email.
+    notifications::notify_tenant_typed(
+        other_tenant.id,
+        notifications::TYPE_BILLING,
+        "Invoice paid",
+        "Invoice INV-200 was paid.",
+        "success",
+        Some("/billing"),
+    )
+    .await?;
+    let other_emails = EmailLog::query()
+        .filter(EmailLog::to_email.eq(other.email.as_str()))
+        .get()
+        .await?;
+    assert_eq!(other_emails.len(), 1);
+    assert_eq!(other_emails[0].subject, "Invoice paid");
+
+    // Owner switches to billing only; the next billing notification is emailed.
+    app.post("/notifications/preferences")
+        .acting_as(&owner)
+        .form([("billing", "1")])
+        .await
+        .assert_redirect_to("/notifications");
+    let page = app.get("/notifications").acting_as(&owner).await.assert_ok().assert_inertia();
+    assert_eq!(page.prop("emailPreferences.0.email_enabled").and_then(|value| value.as_bool()), Some(true));
+    assert_eq!(page.prop("emailPreferences.1.email_enabled").and_then(|value| value.as_bool()), Some(false));
+    assert_eq!(page.prop("emailPreferences.2.email_enabled").and_then(|value| value.as_bool()), Some(false));
+
+    notifications::notify_tenant_typed(
+        owner_tenant.id,
+        notifications::TYPE_BILLING,
+        "Invoice paid",
+        "Invoice INV-101 was paid.",
+        "success",
+        Some("/billing"),
+    )
+    .await?;
+    notifications::notify_tenant_typed(
+        owner_tenant.id,
+        notifications::TYPE_MONITORING,
+        "Monitoring alert: disk_percent",
+        "Disk is 91% (warning threshold 85%).",
+        "warning",
+        Some("/websites"),
+    )
+    .await?;
+
+    let owner_emails = EmailLog::query()
+        .filter(EmailLog::to_email.eq(owner.email.as_str()))
+        .order_by(EmailLog::id.asc())
+        .get()
+        .await?;
+    assert_eq!(owner_emails.len(), 2);
+    assert_eq!(owner_emails[0].subject, "Monitoring alert: cpu_percent");
+    assert_eq!(owner_emails[1].subject, "Invoice paid");
+    assert_eq!(owner_emails[1].body, "Invoice INV-101 was paid.");
+
+    let messages = mock.messages();
+    let owner_messages = messages
+        .iter()
+        .filter(|message| message.contains(&format!("To: <{}>", owner.email)))
+        .count();
+    assert_eq!(owner_messages, 2, "only the two allowed emails were sent to owner");
+    assert!(messages.iter().any(|message| {
+        message.contains(&format!("To: <{}>", owner.email))
+            && message.contains("Subject: Monitoring alert: cpu_percent")
+    }));
+
+    Ok(())
+}
