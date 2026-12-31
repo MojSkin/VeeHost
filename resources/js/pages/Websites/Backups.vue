@@ -28,7 +28,7 @@ function formatBytes(bytes: number | null): string {
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function statusVariant(status: string): 'neutral' | 'accent' | 'success' | 'warning' {
+function statusVariant(status: string): 'neutral' | 'accent' | 'success' | 'warning' | 'danger' {
     if (status === 'completed') return 'success';
     if (status === 'pending') return 'warning';
     if (status === 'failed') return 'danger';
