@@ -141,6 +141,12 @@ const groups = computed<NavGroup[]>(() => [
                                     active: isActive('/admin/nodes'),
                                     icon: 'nodes',
                                 },
+                                {
+                                    href: '/admin/node-jobs',
+                                    label: t('Node jobs'),
+                                    active: isActive('/admin/node-jobs'),
+                                    icon: 'nodes',
+                                },
                             ]
                           : []),
                       ...(permissions.value.includes('billing.view')

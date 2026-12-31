@@ -394,6 +394,11 @@ pub async fn claim_job(agent: Section<Agent>, request: Request) -> laravel::Resu
             continue;
         }
 
+        // Scheduled jobs become claimable only when their run time is due.
+        if !crate::support::scheduler::job_ready(&job.status, job.available_at, now) {
+            continue;
+        }
+
         let max_attempts = if job.max_attempts == 0 {
             DEFAULT_MAX_ATTEMPTS
         } else {

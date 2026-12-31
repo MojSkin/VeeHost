@@ -11,6 +11,7 @@ pub mod file_manager;
 pub mod hosting;
 pub mod locales;
 pub mod monitoring;
+pub mod scheduler;
 pub mod permissions;
 pub mod quotas;
 pub mod sms;
